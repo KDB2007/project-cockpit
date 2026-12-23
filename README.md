@@ -16,14 +16,23 @@ Written in Blood 0.0.19, with the `ui` packages.
 
 ## Use
 
-The home page shows four counts, four projects (pinned first, then the newest),
-a chart of when projects last changed, and the selected project at the bottom.
+The home page shows four counts, four projects (pinned first, then the newest)
+and a chart of when projects last changed.
 
 - **Search** narrows the projects by name or path, ignoring case.
-- Click a card to select it. **View all** lists every project, as a grid or a
+- Click a card to open its details panel. **View all** lists every project, as a grid or a
   list, with All, Pinned and Recent filters.
-- **Details** opens notes, pin, Finder, Terminal and the run commands.
-- **Open Terminal** or **Enter** opens Terminal at the selected folder.
+- **Run** in the details panel starts that command in a new Terminal window.
+  The first time, macOS asks whether Cockpit may control Terminal. Only
+  commands made of plain characters are run, and npm scripts use pnpm, yarn or
+  bun when the folder has that lock file.
+- The editor button opens the folder in VS Code, Cursor or another installed
+  editor. Pick one under Settings.
+- **Terminal** or **Enter** opens Terminal at the selected folder.
+- The panel also has notes, pin, Finder and the git status.
+- **Needs Attention** counts repositories with uncommitted or unpushed work.
+  Click it to list them. Git is read after the window opens, and again on
+  **Rescan**. It does not fetch, so "behind" is as of your last fetch.
 - **1D** to **1Y** set the range of the chart.
 - **Up** and **Down** move the selection, **⌘K** opens search, **Esc** closes a
   panel.
@@ -85,4 +94,6 @@ The tests use `MemFs`, so they never touch your files.
 | `scan.blood` | folder walk, marker detection, parsing |
 | `store.blood` | the JSON file: save, load, pins and notes |
 | `actions.blood` | Finder, Terminal and the folder picker |
+| `launch.blood` | run commands and editors |
+| `git.blood` | git status and the last commit |
 | `*_tests.blood` | tests for scan, store and screen |

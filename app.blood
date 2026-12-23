@@ -24,6 +24,12 @@ pub enum Msg {
     OpenDetails,
     CloseDetails,
     Dismiss,
+    /// Run the selected project's command with this index.
+    Run(u64),
+    OpenEditor,
+    SetEditor(u64),
+    /// Ask git about the next few repositories.
+    GitStep,
 }
 
 /// Everything the window draws.
@@ -56,6 +62,12 @@ pub struct State {
     pub scanned_ns: i64 = 0,
     /// True when the bundled Geist fonts were found and loaded.
     pub geist: bool = false,
+    /// What git has said so far.
+    pub git: Vec<GitInfo> = Vec.new(),
+    /// Repositories still to be asked about.
+    pub git_queue: Vec<str> = Vec.new(),
+    /// Editors installed on this Mac.
+    pub editors: Vec<str> = Vec.new(),
 }
 
 fn count_line(n: u64, skipped: u64) -> str {
@@ -94,6 +106,14 @@ fn shown(s: State) -> Vec<u64> {
     }
     let base = visible(s.projects, s.filter)
     let out: Vec<u64> = Vec.new()
+    if s.mode == 3 {
+        for i in base {
+            if attention(s, s.projects[i].path) {
+                out.push(i)
+            }
+        }
+        return out
+    }
     if s.mode == 1 {
         for i in base {
             if s.projects[i].pinned {
@@ -175,6 +195,59 @@ fn State.go(mut s: State, page: u8, mode: u8) {
     s.details = false
 }
 
+/// What git said about a path, when it has been asked.
+fn git_of(s: State, path: str) -> Option<GitInfo> {
+    for g in s.git {
+        if g.path == path {
+            return .Some(g.clone())
+        }
+    }
+    .None
+}
+
+fn attention(s: State, path: str) -> bool {
+    if git_of(s, path) is .Some(g) { needs_attention(g) } else { false }
+}
+
+fn attention_count(s: State) -> u64 {
+    let n: u64 = 0
+    for g in s.git {
+        if needs_attention(g) {
+            n = n + 1
+        }
+    }
+    n
+}
+
+/// Forget what git said and line up every repository to be asked again.
+fn State.queue_git(mut s: State) {
+    let paths: Vec<str> = Vec.new()
+    for i in 0..s.projects.len() {
+        if s.projects[i].has_kind(.Git) {
+            paths.push(s.projects[i].path.clone())
+        }
+    }
+    s.git = Vec.new()
+    s.git_queue = paths
+}
+
+/// Ask about the next batch of repositories.
+fn State.git_step(mut s: State) -> () needs { std.sys.Process } {
+    let batch: Vec<str> = Vec.new()
+    let rest: Vec<str> = Vec.new()
+    for p in s.git_queue {
+        if batch.len() < GIT_BATCH {
+            batch.push(p.clone())
+        } else {
+            rest.push(p.clone())
+        }
+    }
+    s.git_queue = rest
+    for info in move read_git(batch) {
+        s.git.push(move info)
+    }
+}
+
 /// The position of project `pidx` in `idxs`, or 0 when it is not there.
 fn pos_of(idxs: Vec<u64>, pidx: u64) -> Option<u64> {
     for k in 0..idxs.len() {
@@ -204,6 +277,8 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs, std.sys.
         status: "".clone(),
     }
     s.refresh()
+    s.editors = installed_editors(std.sys.Env.var("HOME") ?? "".clone())
+    s.queue_git()
     if broken is .Some(copy) {
         s.status = line("The store file was unreadable. A copy is at", copy)
     }
@@ -270,6 +345,9 @@ fn empty_text(total: u64, mode: u8 = 0) -> str {
     if total == 0 {
         return "No projects found in this folder.".clone()
     }
+    if mode == 3 {
+        return "No uncommitted or unpushed work found.".clone()
+    }
     if mode == 1 {
         return "No pinned projects yet. Select one and press Pin.".clone()
     }
@@ -332,17 +410,21 @@ fn count_notes(s: State) -> u64 {
     n
 }
 
-pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
     s.now_ns = std.time.wall_ns()
     match move msg {
         Msg.FilterChanged(text) => {
             s.filter = text
             s.selected = clamp_selected(shown(s).len(), s.selected)
         }
-        Msg.Select(i) => s.selected = i,
+        Msg.Select(i) => {
+            s.selected = i
+            s.details = true
+        }
         Msg.PickProject(pidx) => {
             s.pick(pidx)
             s.palette_open = false
+            s.details = true
         }
         Msg.SetRange(i) => s.range = i,
         Msg.OpenDetails => s.details = true,
@@ -378,13 +460,60 @@ pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.
                 s.selected = s.selected + 1
             }
         }
-        Msg.Rescan => s.refresh(),
+        Msg.Rescan => {
+            s.refresh()
+            s.queue_git()
+            cmds.send(Msg.GitStep)
+        }
         Msg.ChooseRoot => {
             let picked = choose_root(s.root.clone())
             if picked is .Some(path) {
                 s.root = path
                 s.store.root = s.root.clone()
                 s.refresh()
+                s.queue_git()
+                cmds.send(Msg.GitStep)
+            }
+        }
+        Msg.GitStep => {
+            s.git_step()
+            if !s.git_queue.is_empty() {
+                // The pause lets the window draw and take input between batches.
+                cmds.after(std.time.millis(30), Msg.GitStep)
+            }
+        }
+        Msg.Run(i) => {
+            if selected_project(s) is .Some(pidx) {
+                if i < s.projects[pidx].run_cmds.len() {
+                    let command = s.projects[pidx].run_cmds[i].cmd.clone()
+                    if !safe_command(command) {
+                        s.status = line("Not run, it has unusual characters:", command)
+                    } else if run_in_terminal(s.projects[pidx].path, command) {
+                        s.status = line("Started in Terminal:", command)
+                    } else {
+                        s.status = "Could not start it. Allow Cockpit to control Terminal in System Settings, Privacy, Automation.".clone()
+                    }
+                }
+            }
+        }
+        Msg.OpenEditor => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                if pick_editor(s.store.editor, s.editors) is .Some(editor) {
+                    if open_in_editor(path, editor) {
+                        s.status = line("Opened in editor:", path)
+                    } else {
+                        s.status = "Could not open the editor.".clone()
+                    }
+                } else {
+                    s.status = "Could not find an editor in Applications.".clone()
+                }
+            }
+        }
+        Msg.SetEditor(i) => {
+            if i < s.editors.len() {
+                s.store.editor = s.editors[i].clone()
+                s.save_quiet()
             }
         }
         Msg.TogglePin => {

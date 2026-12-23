@@ -1,0 +1,119 @@
+namespace cockpit
+
+/// What git says about one project. Read while the app runs, never saved.
+@derive(Eq)
+pub struct GitInfo {
+    pub path: str,
+    /// Changed, staged and untracked entries.
+    pub dirty: u64 = 0,
+    pub ahead: u64 = 0,
+    pub behind: u64 = 0,
+    /// False when the branch tracks no remote branch.
+    pub upstream: bool = false,
+    pub last_date: str = "",
+    pub last_subject: str = "",
+    /// True when git could not be asked.
+    pub failed: bool = false,
+}
+
+/// How many repositories one batch asks about.
+const GIT_BATCH: u64 = 2
+
+fn number(text: str) -> u64 {
+    try { std.num.parse_u64(text)? } catch { _ => 0 }
+}
+
+/// Read `git status --porcelain=v2 --branch`.
+pub fn parse_status(path: str, text: str) -> GitInfo {
+    let info = GitInfo { path: path.clone() }
+    for line in text.lines() {
+        if line.starts_with("# branch.upstream ") {
+            info.upstream = true
+        } else if line.starts_with("# branch.ab ") {
+            let parts = line.split(" ")
+            if parts.len() == 4 && parts[2].starts_with("+") && parts[3].starts_with("-") {
+                info.ahead = number(parts[2][1..].clone())
+                info.behind = number(parts[3][1..].clone())
+            }
+        } else if !line.starts_with("#") && !line.is_empty() {
+            info.dirty = info.dirty + 1
+        }
+    }
+    info
+}
+
+/// True when work could be lost: not committed, or not pushed.
+pub fn needs_attention(g: GitInfo) -> bool {
+    g.dirty > 0 || g.ahead > 0
+}
+
+fn counted(n: u64, word: str) -> str {
+    let s = "".clone()
+    std.text.push_u64(mut s, n)
+    s.push(" ")
+    s.push(word)
+    s
+}
+
+/// One line such as "3 uncommitted · 2 unpushed", or "" when there is nothing to say.
+pub fn git_summary(g: GitInfo) -> str {
+    let parts: Vec<str> = Vec.new()
+    if g.dirty > 0 {
+        parts.push(counted(g.dirty, "uncommitted"))
+    }
+    if g.ahead > 0 {
+        parts.push(counted(g.ahead, "unpushed"))
+    }
+    if g.behind > 0 {
+        parts.push(counted(g.behind, "behind"))
+    }
+    std.text.join(parts, " · ")
+}
+
+/// A git command that changes nothing: no index refresh, and no program named
+/// by the repository's own config for watching files or hooks.
+fn git_cmd(path: str, args: [str]) -> std.sys.Command {
+    let cmd = std.sys.command("git")
+    for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C"] {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.arg(mut cmd, path)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.timeout(mut cmd, 5000000000u64)
+    cmd
+}
+
+fn succeeded(o: std.sys.Output) -> bool {
+    o.status is std.sys.Exit.Code { code: 0 }
+}
+
+/// Ask git about several repositories at once.
+pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    for p in paths {
+        cmds.push(git_cmd(p, ["status", "--porcelain=v2", "--branch"]))
+        cmds.push(git_cmd(p, ["log", "-1", "--format=%cs%x09%s"]))
+    }
+    let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
+    let out: Vec<GitInfo> = Vec.new()
+    for i in 0..paths.len() {
+        let info = GitInfo { path: paths[i].clone(), failed: true }
+        if got is .Some(results) {
+            if succeeded(results[2 * i]) {
+                info = parse_status(paths[i], results[2 * i].stdout)
+                if succeeded(results[2 * i + 1]) {
+                    let last = results[2 * i + 1].stdout.trim()
+                    let cols = last.split("\t")
+                    if cols.len() >= 2 {
+                        info.last_date = cols[0].clone()
+                        info.last_subject = cols[1].clone()
+                    }
+                }
+            }
+        }
+        out.push(move info)
+    }
+    out
+}

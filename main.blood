@@ -20,6 +20,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, 
         state.geist = true
     }
     let figures_set = false
+    let git_started = false
     loop {
         let more = r.next(
             mut state,
@@ -29,6 +30,9 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, 
         )
         if !more {
             break
+        }
+        if !git_started {
+            git_started = r.send(mut state, ui.app.MAIN, Msg.GitStep, |mut s, move msg, mut cmds| { handle(mut s, move msg, mut cmds) })
         }
         if state.geist && !figures_set {
             figures_set = r.with_window(ui.app.MAIN, |mut sh| {

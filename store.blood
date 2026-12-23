@@ -46,6 +46,8 @@ pub struct StoreFile {
     pub projects: Vec<StoredProject>,
     /// Pins and notes waiting for their path to be scanned again.
     pub kept: Vec<StoredFlags> = Vec.new(),
+    /// The application "Open in editor" uses. "" means the first one found.
+    pub editor: str = "",
 }
 
 pub fn StoreFile.empty() -> StoreFile {
@@ -178,6 +180,7 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         skipped: r.skipped,
         projects: projects,
         kept: kept,
+        editor: prev.editor.clone(),
     }
 }
 

@@ -1,0 +1,102 @@
+namespace cockpit
+
+/// The editors looked for, by application name.
+fn known_editors() -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for name in ["Visual Studio Code", "Cursor", "Zed", "Windsurf", "Sublime Text", "Xcode"] {
+        out.push(name.clone())
+    }
+    out
+}
+
+/// A shorter name for buttons.
+pub fn editor_label(name: str) -> str {
+    if name == "Visual Studio Code" {
+        return "VS Code".clone()
+    }
+    name.clone()
+}
+
+/// The known editors present in either Applications folder.
+pub fn installed_editors(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let mine = home.clone()
+    mine.push("/Applications")
+    let out: Vec<str> = Vec.new()
+    for name in known_editors() {
+        let app = name.clone()
+        app.push(".app")
+        let here = try { std.sys.Fs.exists(std.path.join("/Applications", app))? } catch { _ => false }
+        let there = try { std.sys.Fs.exists(std.path.join(mine, app))? } catch { _ => false }
+        if here || there {
+            out.push(name.clone())
+        }
+    }
+    out
+}
+
+/// The saved editor when it is installed, else the first one found.
+pub fn pick_editor(saved: str, installed: Vec<str>) -> Option<str> {
+    if installed.contains(saved) {
+        return .Some(saved.clone())
+    }
+    if installed.is_empty() { .None } else { .Some(installed[0].clone()) }
+}
+
+/// Script names come from project files, so only commands made of plain
+/// characters are run: nothing a shell could read as a second command.
+pub fn safe_command(cmd: str) -> bool {
+    if cmd.is_empty() {
+        return false
+    }
+    for i in 0..cmd.len() {
+        let b = cmd.byte(i)
+        let letter = (b >= 65 && b <= 90) || (b >= 97 && b <= 122)
+        let digit = b >= 48 && b <= 57
+        // space - . / : @ _
+        let mark = b == 32 || b == 45 || b == 46 || b == 47 || b == 58 || b == 64 || b == 95
+        if !(letter || digit || mark) {
+            return false
+        }
+    }
+    true
+}
+
+/// The command the one-click button runs: `dev`, then `start`, then the first.
+pub fn main_command(cmds: Vec<RunCmd>) -> Option<u64> {
+    for want in ["dev", "start", "run"] {
+        for i in 0..cmds.len() {
+            if cmds[i].label == want {
+                return .Some(i)
+            }
+        }
+    }
+    if cmds.is_empty() { .None } else { .Some(0u64) }
+}
+
+/// Start `command` in a new Terminal window at `path`. The path and command are
+/// passed as arguments, so the script text never changes.
+pub fn run_in_terminal(path: str, command: str) -> bool needs { std.sys.Process } {
+    if !safe_command(command) {
+        return false
+    }
+    let cmd = std.sys.command("osascript")
+    for line in [
+        "on run argv",
+        "tell application \"Terminal\"",
+        "do script \"cd \" & quoted form of item 1 of argv & \" && \" & item 2 of argv",
+        "activate",
+        "end tell",
+        "end run",
+    ] {
+        std.sys.arg(mut cmd, "-e")
+        std.sys.arg(mut cmd, line)
+    }
+    std.sys.arg(mut cmd, path)
+    std.sys.arg(mut cmd, command)
+    try { std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
+/// Open the folder in an editor.
+pub fn open_in_editor(path: str, editor: str) -> bool needs { std.sys.Process } {
+    run_open(path, editor.clone())
+}

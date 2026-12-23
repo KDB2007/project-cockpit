@@ -116,14 +116,28 @@ pub fn go_module(text: str) -> Option<str> {
     .None
 }
 
-fn npm_cmd(script: str) -> str {
-    let s: str = "npm run ".clone()
-    let out: str = s
+/// The package manager a folder uses, from its lock file.
+pub fn package_tool(files: Vec<str>) -> str {
+    if files.contains("pnpm-lock.yaml") {
+        return "pnpm".clone()
+    }
+    if files.contains("yarn.lock") {
+        return "yarn".clone()
+    }
+    if files.contains("bun.lockb") || files.contains("bun.lock") {
+        return "bun".clone()
+    }
+    "npm".clone()
+}
+
+fn npm_cmd(script: str, tool: str) -> str {
+    let out = tool.clone()
+    out.push(" run ")
     out.push(script)
     out
 }
 
-fn collect_scripts(c: std.json.Cursor, mut out: Vec<RunCmd>) -> u64 fails { std.json.Bad, std.Malformed } {
+fn collect_scripts(c: std.json.Cursor, tool: str, mut out: Vec<RunCmd>) -> u64 fails { std.json.Bad, std.Malformed } {
     let scripts = c.field("scripts")?
     if scripts.kind()? != .Object {
         return 0
@@ -136,7 +150,7 @@ fn collect_scripts(c: std.json.Cursor, mut out: Vec<RunCmd>) -> u64 fails { std.
         let cmd = try { Option.Some(f.value.as_str()?) } catch { _ => .None }
         if cmd is .Some(text) {
             if !text.is_empty() {
-                let cmd = npm_cmd(key)
+                let cmd = npm_cmd(key, tool)
                 out.push(RunCmd.new(move key, cmd, "package.json"))
                 n = n + 1
             }
@@ -146,11 +160,11 @@ fn collect_scripts(c: std.json.Cursor, mut out: Vec<RunCmd>) -> u64 fails { std.
 }
 
 /// Run commands from the `scripts` part of a `package.json`.
-pub fn node_cmds(text: str) -> Vec<RunCmd> {
+pub fn node_cmds(text: str, tool: str = "npm") -> Vec<RunCmd> {
     let out: Vec<RunCmd> = Vec.new()
     let bytes = std.bytes.of_str(text)
     let root = std.json.Cursor.new(bytes)
-    let _n = try { collect_scripts(root, mut out)? } catch { _ => 0 }
+    let _n = try { collect_scripts(root, tool, mut out)? } catch { _ => 0 }
     out
 }
 
@@ -177,7 +191,7 @@ fn detect(dir: str, files: Vec<str>, dirs: Vec<str>) -> Option<Detected> needs {
     if files.contains("package.json") {
         d.kinds.push(.Node)
         if read_opt(std.path.join(dir, "package.json")) is .Some(text) {
-            for c in move node_cmds(text) {
+            for c in move node_cmds(text, package_tool(files)) {
                 if d.run_cmds.len() >= 8 {
                     break
                 }

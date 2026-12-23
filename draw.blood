@@ -10,7 +10,6 @@ struct Look {
     glow: ui.StyleId,
     no_glow: ui.StyleId,
     panel: ui.StyleId,
-    banner: ui.StyleId,
     drawer: ui.StyleId,
     scrim: ui.StyleId,
     hair: ui.StyleId,
@@ -27,6 +26,7 @@ struct Look {
     big: ui.StyleId,
     note: ui.StyleId,
     on_text: ui.StyleId,
+    warn: ui.StyleId,
     pin: ui.StyleId,
     chev: ui.StyleId,
     badge: ui.StyleId,
@@ -95,7 +95,6 @@ fn look<Msg>(mut v: ui.View<Msg>, f: Faces) -> Look {
         glow: v.style(ui.Style { border_w: 2.0, border: .Some(rgb(0xc8102eu32, 0.16)), radius: 14.0 }),
         no_glow: v.style(ui.Style { border_w: 2.0, border: .Some(rgb(0x000000u32, 0.0)), radius: 14.0 }),
         panel: glass,
-        banner: black_glass(mut v, lit, 0.016, 16.0),
         drawer: glass,
         scrim: v.style(ui.Style { bg: .Some(rgb(0x000000u32, 0.66)), overlay: true }),
         hair: v.style(ui.Style { bg: .Some(soft) }),
@@ -112,6 +111,7 @@ fn look<Msg>(mut v: ui.View<Msg>, f: Faces) -> Look {
         big: text_style(mut v, 0xf5f5f7u32, 28.0, f.figures),
         note: text_style(mut v, 0x777781u32, 11.0, f.body),
         on_text: text_style(mut v, 0x4cc585u32, 11.5, f.medium),
+        warn: text_style(mut v, 0xd9a441u32, 11.5, f.medium),
         pin: text_style(mut v, 0xc4c6ceu32, 12.0, f.medium),
         chev: text_style(mut v, 0xa3a3adu32, 18.0, f.body),
         badge: v.style(ui.Style {
@@ -221,7 +221,7 @@ fn stat_card<Msg>(mut v: ui.View<Msg>, key: str, title: str, num: str, note: str
     })
 }
 
-fn project_card<Msg>(mut v: ui.View<Msg>, key: str, p: Project, picked: bool, active: bool, lk: Look, move msg: Msg) {
+fn project_card<Msg>(mut v: ui.View<Msg>, key: str, p: Project, picked: bool, active: bool, work: str, lk: Look, move msg: Msg) {
     let st = if picked { lk.card_on } else { lk.card }
     let ring = if picked { lk.glow } else { lk.no_glow }
     v.col(key, ui.Box { style: ring, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 116.0 }, pad: ui.Insets.all(2.0) }, |mut v| {
@@ -245,12 +245,19 @@ fn project_card<Msg>(mut v: ui.View<Msg>, key: str, p: Project, picked: bool, ac
                     dot(mut v, "d", lk.dot_off)
                     v.text("t", "Idle", lk.body)
                 }
+                if !work.is_empty() {
+                    v.text("work", work, lk.warn)
+                }
             })
         })
         v.text("chev", "›", lk.chev)
     })
     })
     v.on_click(move msg)
+}
+
+fn work_text(s: State, i: u64) -> str {
+    if git_of(s, s.projects[i].path) is .Some(g) { git_summary(g) } else { "".clone() }
 }
 
 /// Two cards per row for the projects in `idxs`.
@@ -263,10 +270,10 @@ fn card_grid(mut v: ui.View<Msg>, s: State, idxs: Vec<u64>, lk: Look) {
         }
         v.row(keyed("grow", r), ui.Box { gap: 12.0, w: ui.Sizing.Fill }, |mut v| {
             let a = idxs[r]
-            project_card(mut v, "a", s.projects[a], picked == .Some(a), is_active(s.projects[a], s.now_ns), lk, Msg.PickProject(a))
+            project_card(mut v, "a", s.projects[a], picked == .Some(a), is_active(s.projects[a], s.now_ns), work_text(s, a), lk, Msg.PickProject(a))
             if r + 1 < idxs.len() {
                 let b = idxs[r + 1]
-                project_card(mut v, "b", s.projects[b], picked == .Some(b), is_active(s.projects[b], s.now_ns), lk, Msg.PickProject(b))
+                project_card(mut v, "b", s.projects[b], picked == .Some(b), is_active(s.projects[b], s.now_ns), work_text(s, b), lk, Msg.PickProject(b))
             } else {
                 v.spacer("pad", ui.Sizing.Fill, ui.Sizing.Hug)
             }
@@ -374,31 +381,6 @@ fn overview_panel(mut v: ui.View<Msg>, s: State, lk: Look) {
     })
 }
 
-fn banner(mut v: ui.View<Msg>, s: State, lk: Look) {
-    v.row("banner", ui.Box { style: lk.banner, w: ui.Sizing.Fill, gap: 14.0, align: ui.Align.Center }, |mut v| {
-        dot(mut v, "d", lk.dot_red)
-        let picked = selected_project(s)
-        v.col("txt", ui.Box { gap: 4.0, w: ui.Sizing.Fill }, |mut v| {
-            if picked is .Some(i) {
-                v.text("n", s.projects[i].name.clone(), lk.name)
-            } else {
-                v.text("n", "No project selected", lk.name)
-            }
-            // The plain project count says nothing here, so show the path instead.
-            let line = if picked is .Some(i) {
-                if s.status == count_line(s.projects.len(), s.store.skipped) { s.projects[i].path.clone() } else { s.status.clone() }
-            } else {
-                s.status.clone()
-            }
-            v.text("s", line, lk.mono)
-        })
-        if picked is .Some(_) {
-            v.button_styled("details", "Details", lk.btn, Msg.OpenDetails)
-            v.button_styled("term", "Open Terminal  ›", lk.primary, Msg.OpenTerminal)
-        }
-    })
-}
-
 fn skip_text(n: u64) -> str {
     let s = num_text(n)
     s.push(" skipped")
@@ -426,7 +408,11 @@ fn home_page(mut v: ui.View<Msg>, s: State, lk: Look) {
             stat_card(mut v, "s1", "Total Projects", num_text(total), skip_text(s.store.skipped), lk)
             stat_card(mut v, "s2", "Active (30 days)", num_text(active), share_text(active, total), lk)
             stat_card(mut v, "s3", "With Run Commands", num_text(runnable), share_text(runnable, total), lk)
-            stat_card(mut v, "s4", "Git Repositories", num_text(gits), share_text(gits, total), lk)
+            let repos = if s.git_queue.is_empty() { "of ".clone() } else { "checking, of ".clone() }
+            std.text.push_u64(mut repos, gits)
+            repos.push(" repos")
+            stat_card(mut v, "s4", "Needs Attention", num_text(attention_count(s)), repos, lk)
+            v.on_click(Msg.GoProjects(3))
         })
         v.row("mid", ui.Box { gap: 18.0, w: ui.Sizing.Fill }, |mut v| {
             v.col("yours", ui.Box { gap: 16.0, w: ui.Sizing.Fill }, |mut v| {
@@ -450,6 +436,7 @@ fn projects_page(mut v: ui.View<Msg>, s: State, lk: Look) {
         v.button_styled("m_all", "All projects", if s.mode == 0 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(0))
         v.button_styled("m_pin", "Pinned", if s.mode == 1 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(1))
         v.button_styled("m_recent", "Recent", if s.mode == 2 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(2))
+        v.button_styled("m_work", "Needs attention", if s.mode == 3 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(3))
         v.spacer("sp", ui.Sizing.Fill, ui.Sizing.Hug)
         v.button_styled("l_grid", "Grid", if s.layout == 0 { lk.chip_on } else { lk.chip_off }, Msg.SetLayout(0))
         v.button_styled("l_list", "List", if s.layout == 1 { lk.chip_on } else { lk.chip_off }, Msg.SetLayout(1))
@@ -565,6 +552,20 @@ fn settings_page(mut v: ui.View<Msg>, s: State, lk: Look) {
                 v.button_styled("rescan", "Rescan now", lk.primary, Msg.Rescan)
             })
         })
+        v.col("editor", ui.Box { style: lk.panel, gap: 14.0 }, |mut v| {
+            v.text("t", "Editor", lk.title)
+            if s.editors.is_empty() {
+                v.text("none", "No known editor found in Applications.", lk.body)
+            } else {
+                let chosen = pick_editor(s.store.editor, s.editors)
+                v.row("b", ui.Box { gap: 8.0 }, |mut v| {
+                    for i in 0..s.editors.len() {
+                        let st = if chosen == .Some(s.editors[i].clone()) { lk.chip_on } else { lk.chip_off }
+                        v.button_styled(keyed("ed", i), editor_label(s.editors[i]), st, Msg.SetEditor(i))
+                    }
+                })
+            }
+        })
         v.col("store", ui.Box { style: lk.panel, gap: 12.0 }, |mut v| {
             v.text("t", "Saved data", lk.title)
             mono_row(mut v, "l1", "Store file", s.path.clone(), lk)
@@ -584,7 +585,7 @@ fn help_page(mut v: ui.View<Msg>, lk: Look) {
         meta_row(mut v, "k2", "Move selection", "↑ / ↓", lk)
         meta_row(mut v, "k3", "Open Terminal", "Enter", lk)
         meta_row(mut v, "k4", "Close a panel", "Esc", lk)
-        v.text("d", "Click a card, then Details for notes, pin, Finder and run commands.", lk.body)
+        v.text("d", "Click a card for run commands, git status, notes, pin and Finder.", lk.body)
     })
 }
 
@@ -596,21 +597,49 @@ fn drawer(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
                 v.button_styled("close", "Close", lk.btn, Msg.CloseDetails)
             })
             v.scroll("body", ui.Box { h: ui.Sizing.Fill, gap: 16.0 }, |mut v| {
+                if s.status != count_line(s.projects.len(), s.store.skipped) {
+                    v.text("status", s.status.clone(), lk.warn)
+                }
                 v.text("path", s.projects[i].path.clone(), lk.meta)
                 meta_row(mut v, "m1", "Kind", s.projects[i].kind_text(), lk)
                 mono_row(mut v, "m2", "Branch", branch_text(s.projects[i]), lk)
                 mono_row(mut v, "m3", "Changed", date_text(s.projects[i]), lk)
+                if git_of(s, s.projects[i].path) is .Some(g) {
+                    rule(mut v, "rg", lk.hair)
+                    v.text("git_t", "Git", lk.name)
+                    if g.failed {
+                        v.text("git_f", "Could not read this repository.", lk.body)
+                    } else {
+                        let state = git_summary(g)
+                        v.text("git_s", if state.is_empty() { "Nothing uncommitted or unpushed.".clone() } else { state }, if needs_attention(g) { lk.warn } else { lk.body })
+                        if !g.upstream {
+                            v.text("git_u", "This branch tracks no remote.", lk.body)
+                        }
+                        if !g.last_subject.is_empty() {
+                            v.text("git_d", g.last_date.clone(), lk.meta)
+                            v.text("git_m", g.last_subject.clone(), lk.body)
+                        }
+                    }
+                }
                 rule(mut v, "r", lk.hair)
                 v.text("run_t", "Run commands", lk.name)
                 if s.projects[i].run_cmds.is_empty() {
                     v.text("run_none", "none found", lk.body)
                 } else {
                     for c in 0..s.projects[i].run_cmds.len() {
-                        v.text(keyed("cmd", c), cmd_text(s.projects[i].run_cmds[c]), lk.mono)
+                        v.row(keyed("cmd", c), ui.Box { w: ui.Sizing.Fill, gap: 10.0, align: ui.Align.Center }, |mut v| {
+                            v.col("t", ui.Box { w: ui.Sizing.Fill }, |mut v| {
+                                v.text("c", cmd_text(s.projects[i].run_cmds[c]), lk.mono)
+                            })
+                            v.button_styled("go", "Run", lk.btn, Msg.Run(c))
+                        })
                     }
                 }
                 v.row("actions", ui.Box { gap: 8.0 }, |mut v| {
-                    v.button_styled("terminal", "Terminal", lk.primary, Msg.OpenTerminal)
+                    if pick_editor(s.store.editor, s.editors) is .Some(editor) {
+                        v.button_styled("editor", editor_label(editor), lk.primary, Msg.OpenEditor)
+                    }
+                    v.button_styled("terminal", "Terminal", lk.btn, Msg.OpenTerminal)
                     v.button_styled("finder", "Finder", lk.btn, Msg.OpenFinder)
                     if s.projects[i].pinned {
                         v.button_styled("pin", "Unpin", lk.btn, Msg.TogglePin)
@@ -662,9 +691,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         help_page(mut v, lk)
                     }
                 })
-                v.col("bottom", ui.Box { w: ui.Sizing.Fill, pad: ui.Insets.xy(32.0, 18.0) }, |mut v| {
-                    banner(mut v, s, lk)
-                })
+                v.spacer("bottom", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 18.0 })
             })
         })
         if s.details {

@@ -1,0 +1,61 @@
+namespace cockpit
+
+test "parse_status counts changes and reads ahead and behind" {
+    let text = "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n1 .M N... 100644 100644 100644 a b app.blood\n? new.txt\n"
+    let g = parse_status("/work/a", text)
+    assert g.dirty == 2
+    assert g.ahead == 2
+    assert g.behind == 1
+    assert g.upstream
+    assert needs_attention(g)
+    assert git_summary(g) == "2 uncommitted · 2 unpushed · 1 behind"
+}
+
+test "a clean tree with no remote needs no attention" {
+    let g = parse_status("/work/a", "# branch.oid abc\n# branch.head main\n")
+    assert !g.upstream
+    assert !needs_attention(g)
+    assert git_summary(g) == ""
+}
+
+test "safe_command refuses anything a shell could split" {
+    assert safe_command("npm run dev")
+    assert safe_command("pnpm run build:web")
+    assert safe_command("go run .")
+    assert !safe_command("")
+    assert !safe_command("npm run x; rm -rf ~")
+    assert !safe_command("npm run $(id)")
+    assert !safe_command("npm run a && b")
+    assert !safe_command("npm run a\nb")
+}
+
+test "main_command prefers dev, then start" {
+    let cmds = node_cmds("{\"scripts\":{\"build\":\"x\",\"start\":\"y\",\"dev\":\"z\"}}")
+    assert main_command(cmds) == .Some(2u64)
+    assert main_command(node_cmds("{\"scripts\":{\"build\":\"x\"}}")) == .Some(0u64)
+    assert main_command(node_cmds("{}")).is_none()
+}
+
+test "package_tool follows the lock file" {
+    let files: Vec<str> = Vec.new()
+    assert package_tool(files) == "npm"
+    files.push("pnpm-lock.yaml")
+    assert package_tool(files) == "pnpm"
+    assert node_cmds("{\"scripts\":{\"dev\":\"vite\"}}", "pnpm")[0].cmd == "pnpm run dev"
+}
+
+test "pick_editor falls back to the first one installed" {
+    let installed: Vec<str> = Vec.new()
+    assert pick_editor("Cursor", installed).is_none()
+    installed.push("Visual Studio Code")
+    installed.push("Cursor")
+    assert pick_editor("Cursor", installed) == .Some("Cursor".clone())
+    assert pick_editor("Zed", installed) == .Some("Visual Studio Code".clone())
+}
+
+test "a scan keeps the chosen editor" {
+    let prev = StoreFile.empty()
+    prev.editor = "Cursor".clone()
+    let next = prev.after_scan(ScanResult.new("/work"), "")
+    assert next.editor == "Cursor"
+}
