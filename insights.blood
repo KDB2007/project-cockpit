@@ -1,0 +1,80 @@
+namespace cockpit
+
+/// How many project cards the home page shows.
+const HOME_CARDS: u64 = 4
+
+/// How many points the overview chart has.
+const CHART_BUCKETS: u64 = 8
+
+const DAY_NS: i64 = 86400000000000
+
+/// A project counts as active when its folder changed in the last 30 days.
+pub fn is_active(p: Project, now_ns: i64) -> bool {
+    p.modified_ns > 0 && now_ns - p.modified_ns <= 30 * DAY_NS
+}
+
+/// Days covered by each chart range: 1D, 1W, 1M, 3M, 1Y.
+fn range_days(range: u8) -> i64 {
+    if range == 0 {
+        return 1
+    }
+    if range == 1 {
+        return 7
+    }
+    if range == 2 {
+        return 30
+    }
+    if range == 3 {
+        return 90
+    }
+    365
+}
+
+/// Projects counted by when they last changed, oldest slice of the range first.
+pub fn change_buckets(projects: Vec<Project>, now_ns: i64, days: i64) -> Vec<u64> {
+    let counts: [u64; 8] = [0u64; 8]
+    let span = days * DAY_NS
+    let width = span / 8
+    let start = now_ns - span
+    for p in projects {
+        if p.modified_ns > 0 && p.modified_ns >= start && p.modified_ns <= now_ns {
+            let at = ((p.modified_ns - start) / width).to_u64()
+            let k = if at >= CHART_BUCKETS { CHART_BUCKETS - 1 } else { at }
+            counts[k] = counts[k] + 1
+        }
+    }
+    let out: Vec<u64> = Vec.new()
+    for k in 0..CHART_BUCKETS {
+        out.push(counts[k])
+    }
+    out
+}
+
+/// "just now", "5 min ago" or "3 h ago".
+pub fn ago_text(then_ns: i64, now_ns: i64) -> str {
+    if then_ns <= 0 {
+        return "not yet".clone()
+    }
+    let minutes = (now_ns - then_ns) / 60000000000
+    if minutes < 1 {
+        return "just now".clone()
+    }
+    let s = "".clone()
+    if minutes < 60 {
+        std.text.push_i64(mut s, minutes)
+        s.push(" min ago")
+    } else {
+        std.text.push_i64(mut s, minutes / 60)
+        s.push(" h ago")
+    }
+    s
+}
+
+/// "62% of all", for the line under a stat number.
+pub fn share_text(n: u64, total: u64) -> str {
+    let s = "".clone()
+    let pct = if total == 0 { 0 } else { n * 100 / total }
+    std.text.push_u64(mut s, pct)
+    s.push("% of all")
+    s
+}

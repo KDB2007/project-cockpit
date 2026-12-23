@@ -1,0 +1,106 @@
+namespace cockpit
+
+fn rgb(hex: u32, a: f32) -> ui.Color {
+    ui.Color.from_rgb(hex, a)
+}
+
+fn pt(x: f32, y: f32) -> ui.canvas.Pt {
+    ui.canvas.Pt.new(x, y)
+}
+
+fn stroke(width: f32, ink: ui.Color) -> ui.canvas.StrokeStyle {
+    ui.canvas.StrokeStyle { width: width, ink: ink }
+}
+
+/// The red planet rim behind the top right of the window.
+fn planet<Msg>(mut v: ui.View<Msg>, key: str) {
+    v.canvas_static(key, ui.Size { w: 520.0, h: 152.0 }, |mut c| {
+        let cx: f32 = 470.0
+        let cy: f32 = 480.0
+        let r: f32 = 430.0
+        // Drawn in slices that brighten to the right, so the left end fades out.
+        let a0: f32 = 3.9
+        let slice: f32 = 0.11
+        for j in 0..10 {
+            let from = a0 + slice * j.to_f64().to_f32()
+            let to = from + slice
+            let lit = (j.to_f64().to_f32() + 1.0) / 10.0
+            for k in 0..5 {
+                let w = 30.0 - k.to_f64().to_f32() * 6.0
+                c.arc(pt(cx, cy), r, from, to, stroke(w, rgb(0xff1f3du32, 0.025 * lit)))
+            }
+            c.arc(pt(cx, cy), r, from, to, stroke(1.6, rgb(0xff3b55u32, 0.75 * lit)))
+        }
+    })
+}
+
+/// A smooth red line with a soft fill under it, one point per count.
+fn chart<Msg>(mut v: ui.View<Msg>, key: str, counts: Vec<u64>, w: f32, h: f32) {
+    let top: u64 = 1
+    for n in counts {
+        if n > top {
+            top = n
+        }
+    }
+    let ys: Vec<f32> = Vec.new()
+    for n in counts {
+        let ratio = n.to_f64().to_f32() / top.to_f64().to_f32()
+        ys.push(h - 10.0 - ratio * (h - 24.0))
+    }
+    v.canvas(key, ui.Size { w: w, h: h }, |mut c, _t| {
+        let last = ys.len() - 1
+        let step = (w - 12.0) / last.to_f64().to_f32()
+        for k in 0..ys.len() {
+            let x = 4.0 + step * k.to_f64().to_f32()
+            c.line(pt(x, 4.0), pt(x, h - 4.0), stroke(1.0, rgb(0xd2d7e1u32, 0.07)))
+        }
+        for k in 0..last {
+            let x0 = 4.0 + step * k.to_f64().to_f32()
+            let x1 = x0 + step
+            let y0 = ys[k]
+            let y1 = ys[k + 1]
+            let prev_x = x0
+            let prev_y = y0
+            for j in 1..7 {
+                let t = j.to_f64().to_f32() / 6.0
+                let ease = t * t * (3.0 - 2.0 * t)
+                let x = x0 + step * t
+                let y = y0 + (y1 - y0) * ease
+                let hi = rgb(0xff1f3du32, 0.20)
+                let lo = rgb(0xff1f3du32, 0.0)
+                c.tri(pt(prev_x, prev_y), pt(x, y), pt(x, h), hi, hi, lo, 0u32)
+                c.tri(pt(prev_x, prev_y), pt(x, h), pt(prev_x, h), hi, lo, lo, 0u32)
+                prev_x = x
+                prev_y = y
+            }
+            let mid = (x0 + x1) * 0.5
+            c.cubic_bezier(pt(x0, y0), pt(mid, y0), pt(mid, y1), pt(x1, y1), stroke(6.0, rgb(0xff1f3du32, 0.14)))
+            c.cubic_bezier(pt(x0, y0), pt(mid, y0), pt(mid, y1), pt(x1, y1), stroke(2.0, rgb(0xff3348u32, 1.0)))
+        }
+        let end = pt(4.0 + step * last.to_f64().to_f32(), ys[last])
+        c.arc(end, 2.5, 0.0, 6.28, stroke(5.0, rgb(0xffffffu32, 1.0)))
+        c.arc(end, 7.0, 0.0, 6.28, stroke(1.5, rgb(0xff3348u32, 0.8)))
+    })
+}
+
+/// The green heartbeat line beside the scan status.
+fn pulse_line<Msg>(mut v: ui.View<Msg>, key: str) {
+    v.canvas_static(key, ui.Size { w: 96.0, h: 30.0 }, |mut c| {
+        let ink = stroke(1.4, rgb(0x3ecf7au32, 1.0))
+        let xs: [f32; 9] = [0.0, 30.0, 38.0, 45.0, 52.0, 59.0, 66.0, 72.0, 96.0]
+        let ys: [f32; 9] = [15.0, 15.0, 8.0, 25.0, 3.0, 22.0, 11.0, 15.0, 15.0]
+        for k in 0..8 {
+            c.line(pt(xs[k], ys[k]), pt(xs[k + 1], ys[k + 1]), ink)
+        }
+    })
+}
+
+/// The brand mark: an open chevron.
+fn brand_mark<Msg>(mut v: ui.View<Msg>, key: str) {
+    v.canvas_static(key, ui.Size { w: 48.0, h: 40.0 }, |mut c| {
+        c.tri_solid(pt(24.0, 2.0), pt(2.0, 36.0), pt(12.0, 36.0), rgb(0xff2948u32, 1.0), 0u32)
+        c.tri_solid(pt(24.0, 2.0), pt(12.0, 36.0), pt(24.0, 18.0), rgb(0xc8102eu32, 1.0), 0u32)
+        c.tri_solid(pt(24.0, 2.0), pt(46.0, 36.0), pt(36.0, 36.0), rgb(0x8c0c22u32, 1.0), 0u32)
+        c.tri_solid(pt(24.0, 2.0), pt(36.0, 36.0), pt(24.0, 18.0), rgb(0xb00e29u32, 1.0), 0u32)
+    })
+}

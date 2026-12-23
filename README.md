@@ -16,15 +16,20 @@ Written in Blood 0.0.19, with the `ui` packages.
 
 ## Use
 
-- **Filter** narrows the list by name or path, ignoring case.
-- Click a row, or press **Up** and **Down**, to select a project.
-- **Finder** opens the selected folder in Finder.
-- **Terminal** opens a Terminal window at the selected folder. **Enter** does
-  the same.
-- **Pin** marks a project with a star. **Notes** keeps a short text for it.
-  Pins and notes stay after a rescan.
-- **Rescan** scans the root folder again.
-- **Choose root** picks a different folder to scan.
+The home page shows four counts, four projects (pinned first, then the newest),
+a chart of when projects last changed, and the selected project at the bottom.
+
+- **Search** narrows the projects by name or path, ignoring case.
+- Click a card to select it. **View all** lists every project, as a grid or a
+  list, with All, Pinned and Recent filters.
+- **Details** opens notes, pin, Finder, Terminal and the run commands.
+- **Open Terminal** or **Enter** opens Terminal at the selected folder.
+- **1D** to **1Y** set the range of the chart.
+- **Up** and **Down** move the selection, **⌘K** opens search, **Esc** closes a
+  panel.
+- **Rescan** scans the root folder again. **Choose root** is under Settings.
+
+A project is shown as Active when its folder changed in the last 30 days.
 
 ## Where the data lives
 
@@ -63,7 +68,10 @@ The tests use `MemFs`, so they never touch your files.
 | File | What it holds |
 |---|---|
 | `main.blood` | the entry point: provides services and runs the window |
-| `app.blood` | state, messages, drawing and the update handler |
+| `app.blood` | state, messages and the update handler |
+| `draw.blood` | styles, pages and panels |
+| `art.blood` | canvas drawings: the red arc, the chart, the mark |
+| `insights.blood` | the counts behind the home page |
 | `screen.blood` | filter and selection helpers |
 | `model.blood` | `Project`, `Kind`, `RunCmd`, `ScanResult` |
 | `scan.blood` | folder walk, marker detection, parsing |

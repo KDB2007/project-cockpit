@@ -164,3 +164,87 @@ test "rescan reports a bad root in the status" {
         assert s.projects.is_empty()
     }
 }
+
+fn dated(path: str, name: str, day: i64) -> Project {
+    let p = test_project(path, name)
+    p.modified_ns = day * DAY_NS
+    p
+}
+
+fn state_with(move projects: Vec<Project>) -> State {
+    State {
+        store: StoreFile.empty(),
+        path: "/data/cockpit.json",
+        root: "/work",
+        projects: projects,
+        filter: "".clone(),
+        selected: 0,
+        status: "".clone(),
+    }
+}
+
+fn five() -> Vec<Project> {
+    let out: Vec<Project> = Vec.new()
+    out.push(dated("/work/a", "a", 1))
+    out.push(dated("/work/b", "b", 5))
+    out.push(dated("/work/c", "c", 3))
+    out.push(dated("/work/d", "d", 4))
+    out.push(dated("/work/e", "e", 2))
+    out
+}
+
+test "home shows four cards, pinned first then newest" {
+    let projects = five()
+    projects[0].pinned = true
+    let got = featured(state_with(projects))
+    assert got.len() == 4
+    assert got[0] == 0
+    assert got[1] == 1
+    assert got[2] == 3
+    assert got[3] == 2
+}
+
+test "changing page keeps the same project selected" {
+    let s = state_with(five())
+    s.page = 1
+    s.selected = 3
+    s.go(0, 0)
+    assert selected_project(s) == .Some(3)
+    s.go(1, 0)
+    assert selected_project(s) == .Some(3)
+}
+
+test "picking a project that is not on a home card opens the full list" {
+    let s = state_with(five())
+    s.pick(0)
+    assert s.page == 1
+    assert selected_project(s) == .Some(0)
+}
+
+test "active means changed within 30 days" {
+    assert is_active(dated("/work/a", "a", 100), 130 * DAY_NS)
+    assert !is_active(dated("/work/a", "a", 100), 131 * DAY_NS)
+    assert !is_active(dated("/work/a", "a", 0), 1 * DAY_NS)
+}
+
+test "change_buckets counts only changes inside the range" {
+    let got = change_buckets(five(), 5 * DAY_NS, 4)
+    assert got.len() == 8
+    let total: u64 = 0
+    for n in got {
+        total = total + n
+    }
+    assert total == 5
+    assert got[0] == 1
+    assert got[7] == 1
+    assert change_buckets(five(), 100 * DAY_NS, 30)[7] == 0
+}
+
+test "ago_text and share_text read naturally" {
+    assert ago_text(0, 5) == "not yet"
+    assert ago_text(1, 2) == "just now"
+    assert ago_text(1, 1 + 5 * 60000000000) == "5 min ago"
+    assert ago_text(1, 1 + 180 * 60000000000) == "3 h ago"
+    assert share_text(1, 4) == "25% of all"
+    assert share_text(0, 0) == "0% of all"
+}
