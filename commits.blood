@@ -1,7 +1,7 @@
 namespace cockpit
 
 /// One commit of yours.
-@derive(Eq)
+@derive(std.Json, Eq)
 pub struct Commit {
     pub hash: str,
     /// Commit time in seconds since 1970.

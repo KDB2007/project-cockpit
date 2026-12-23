@@ -156,7 +156,8 @@ Press **Run** and it happens in a Terminal window.
 not recognise what kind of project it is. Press **Rescan** after adding new
 ones.
 
-**The numbers look old.** Press **Rescan**. To check what is new online, use
+**The numbers look old.** When the app opens, it shows what it found last time
+and updates it a few seconds later. Press **Rescan** to read everything again. To check what is new online, use
 **Fetch** inside that project.
 
 **The chart is empty.** Git may not know your email yet. Add it under
@@ -209,6 +210,7 @@ sh packaging/package.sh                              # make the .app and .dmg in
 | `store.blood` | saves and loads your data |
 | `git.blood`, `repo.blood`, `commits.blood` | everything read from Git |
 | `activity.blood` | when you last worked on each project |
+| `worker.blood`, `cache.blood` | reading Git in the background and remembering it |
 | `actions.blood`, `launch.blood` | Finder, Terminal, editors and running commands |
 | `fonts.blood`, `insights.blood`, `screen.blood`, `model.blood` | smaller helpers |
 | `*_tests.blood` | tests |

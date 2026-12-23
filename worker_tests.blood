@@ -1,0 +1,73 @@
+namespace cockpit
+
+fn batch_for(gen: u64, path: str, dirty: u64, hash: str) -> GitBatch {
+    let commits: Vec<Commit> = Vec.new()
+    commits.push(Commit { hash: hash.clone(), at: 100 })
+    let reads: Vec<ProjectRead> = Vec.new()
+    reads.push(ProjectRead { path: path.clone(), git: .Some(GitInfo { path: path.clone(), dirty: dirty }), commits: commits, touched_ns: 5 })
+    GitBatch { gen: gen, authors: Vec.new(), reads: reads }
+}
+
+test "new answers replace cached ones when the job finishes" {
+    provide { std.sys.MemFs } {
+        let s = state_with(five())
+        s.git.push(GitInfo { path: "/work/a", dirty: 9 })
+        s.commits.push(Commit { hash: "old", at: 1 })
+        s.had_cache = true
+        s.queue_git()
+        // Cached answers stay on screen while the new ones are read.
+        assert s.git[0].dirty == 9 && s.commits[0].hash == "old"
+        s.git_queue = Vec.new()
+        s.git_queue.push("/work/a")
+        s.apply(batch_for(s.gen, "/work/a", 2, "new"))
+        assert s.commits.len() == 1 && s.commits[0].hash == "new"
+        assert s.git.len() == 0 || s.git[0].dirty == 2
+    }
+}
+
+test "answers from an older scan are ignored" {
+    provide { std.sys.MemFs } {
+        let s = state_with(five())
+        s.queue_git()
+        let waiting = s.git_queue.len()
+        s.apply(batch_for(s.gen + 1, "/work/a", 2, "x"))
+        assert s.git_queue.len() == waiting
+        assert s.commits.is_empty()
+    }
+}
+
+test "the git cache survives a save and load" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let c = GitCache {}
+        c.git.push(GitInfo { path: "/work/a", dirty: 3, last_subject: "fix" })
+        c.commits.push(Commit { hash: "abc", at: 100 })
+        let path = cache_path("/data/cockpit.json")
+        assert path == "/data/git-cache.json"
+        save_cache(path, c)
+        assert load_cache(path) == c
+        assert load_cache("/data/none.json").git.is_empty()
+    }
+}
+
+test "the worker answers a job and stops when the channels close" {
+    // A folder that does not exist, so nothing on this Mac is read.
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let jobs = std.sync.Channel<GitJob>.new(0)
+        let done = std.sync.Channel<GitBatch>.new(0)
+        scope {
+            let worker = fork { git_worker(jobs, done) }
+            let targets: Vec<Target> = Vec.new()
+            targets.push(Target { path: "/no/such/folder", repo: false })
+            let _sent = jobs.try_send(GitJob { gen: 7, targets: targets, emails: "" })
+            let batch = try { Option.Some(done.recv()?) } catch { _ => .None }
+            let .Some(b) = batch else { assert false; return }
+            assert b.gen == 7 && b.reads.len() == 1
+            jobs.close()
+            done.close()
+            worker.join_ok()
+        }
+        std.sync.Channel.release(move jobs)
+        std.sync.Channel.release(move done)
+    }
+}

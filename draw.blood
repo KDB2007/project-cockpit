@@ -392,7 +392,7 @@ fn overview_panel(mut v: ui.View<Msg>, s: State, lk: Look) {
                 under.push(if total == 1 { " commit, one bar per " } else { " commits, one bar per " })
                 under.push(slice_text(s.range))
                 if !s.git_queue.is_empty() {
-                    under.push(" · still reading")
+                    under.push(" · updating")
                 } else if s.authors.is_empty() {
                     under = "Set git user.email to count commits".clone()
                 }

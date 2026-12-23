@@ -1,0 +1,88 @@
+namespace cockpit
+
+/// One project the worker is asked to read.
+pub struct Target {
+    pub path: str,
+    pub repo: bool,
+}
+
+/// Everything to read after one scan. `gen` tells old answers from new ones.
+pub struct GitJob {
+    pub gen: u64,
+    pub targets: Vec<Target>,
+    pub emails: str,
+}
+
+/// What was learned about one project.
+pub struct ProjectRead {
+    pub path: str,
+    pub git: Option<GitInfo> = .None,
+    pub commits: Vec<Commit>,
+    pub touched_ns: i64 = 0,
+}
+
+/// A few answers, handed to the window together.
+pub struct GitBatch {
+    pub gen: u64,
+    pub authors: Vec<str>,
+    pub reads: Vec<ProjectRead>,
+}
+
+/// Your author patterns across the job's repositories.
+pub fn job_authors(job: GitJob) -> Vec<str> needs { std.sys.Process } {
+    let repos: Vec<str> = Vec.new()
+    for t in job.targets {
+        if t.repo {
+            repos.push(t.path.clone())
+        }
+    }
+    read_authors(repos, job.emails)
+}
+
+/// Read the targets from `from` up to `to`: git, then when each was last
+/// worked on. Nothing is changed.
+pub fn read_batch(job: GitJob, authors: Vec<str>, from: u64, to: u64) -> GitBatch needs { std.sys.Fs, std.sys.Process } {
+    let repos: Vec<str> = Vec.new()
+    for i in from..to {
+        if job.targets[i].repo {
+            repos.push(job.targets[i].path.clone())
+        }
+    }
+    let mine = read_commits(repos, authors)
+    let infos = read_git(repos)
+    let reads: Vec<ProjectRead> = Vec.new()
+    let k: u64 = 0
+    for i in from..to {
+        let path = job.targets[i].path.clone()
+        let read = ProjectRead { path: path.clone(), commits: Vec.new() }
+        if job.targets[i].repo {
+            read.touched_ns = last_touched(path, mine[k], infos[k].changed)
+            read.git = .Some(infos[k].clone())
+            read.commits = mine[k].clone()
+            k = k + 1
+        } else {
+            read.touched_ns = last_touched(path, Vec.new(), Vec.new())
+        }
+        reads.push(move read)
+    }
+    GitBatch { gen: job.gen, authors: authors.clone(), reads: reads }
+}
+
+/// The background thread: take a job, send back batches, until the window
+/// closes the channels.
+pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>) needs { std.sys.Fs, std.sys.Process } {
+    loop {
+        let got = try { Option.Some(jobs.recv()?) } catch { _ => .None }
+        let .Some(job) = got else { break }
+        let authors = job_authors(job)
+        let from: u64 = 0
+        while from < job.targets.len() {
+            let to = if from + GIT_BATCH < job.targets.len() { from + GIT_BATCH } else { job.targets.len() }
+            let sent = done.try_send(read_batch(job, authors, from, to))
+            if sent is .Err(_) {
+                return
+            }
+            from = to
+        }
+    }
+}

@@ -1,7 +1,7 @@
 namespace cockpit
 
 /// What git says about one project. Read while the app runs, never saved.
-@derive(Eq)
+@derive(std.Json, Eq)
 pub struct GitInfo {
     pub path: str,
     /// Changed, staged and untracked entries.
@@ -19,7 +19,7 @@ pub struct GitInfo {
 }
 
 /// How many repositories one batch asks about.
-const GIT_BATCH: u64 = 2
+const GIT_BATCH: u64 = 8
 
 fn number(text: str) -> u64 {
     try { std.num.parse_u64(text)? } catch { _ => 0 }

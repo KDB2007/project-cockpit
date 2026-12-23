@@ -1,0 +1,35 @@
+namespace cockpit
+
+/// What git said last time, so a launch can show it at once. It can always be
+/// rebuilt, so it lives apart from the file that holds your pins and notes.
+@derive(std.Json, Eq)
+pub struct GitCache {
+    pub git: Vec<GitInfo> = Vec.new(),
+    pub commits: Vec<Commit> = Vec.new(),
+}
+
+/// The cache file beside the store file.
+pub fn cache_path(store: str) -> str {
+    let out = try { std.path.parent(store)? } catch { _ => ".".clone() }
+    out.push("/git-cache.json")
+    out
+}
+
+/// A missing or unreadable cache is an empty one.
+pub fn load_cache(path: str) -> GitCache needs { std.sys.Fs } {
+    let text = try { Option.Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
+    let .Some(json) = text else { return GitCache {} }
+    try { std.json.decode<GitCache>(json)? } catch { _ => GitCache {} }
+}
+
+fn write_cache(path: str, c: GitCache) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let tmp = path.clone()
+    tmp.push(".tmp")
+    std.sys.write_text(tmp, std.json.encode(c))?
+    std.sys.Fs.rename(tmp, path)?
+}
+
+/// Losing the cache only costs a slower next launch, so a failure is ignored.
+pub fn save_cache(path: str, c: GitCache) -> () needs { std.sys.Fs } {
+    let _done = try { Option.Some(write_cache(path, c)?) } catch { _ => .None }
+}

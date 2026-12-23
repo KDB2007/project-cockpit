@@ -1,13 +1,30 @@
 namespace cockpit
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live, ui.WindowHost } {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live, ui.WindowHost, std.tasks.PoolTasks } {
         run()
     }
 }
 
+/// Run the window with a second thread for reading git, so the window never
+/// waits for it.
+fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost, std.tasks.Tasks } {
+    let jobs = std.sync.Channel<GitJob>.new(0)
+    let done = std.sync.Channel<GitBatch>.new(0)
+    scope {
+        let worker = fork { git_worker(jobs, done) }
+        window(jobs, done)
+        jobs.close()
+        done.close()
+        worker.join_ok()
+    }
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move done)
+    0
+}
+
 /// The window loop. It is `ui.app.run` plus the bundled fonts.
-fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost } {
+fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost } {
     let state = State.start(default_path())
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
@@ -31,6 +48,15 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, 
         if !more {
             break
         }
+        if state.want_git {
+            state.want_git = false
+            let _sent = jobs.try_send(state.git_job())
+        }
+        loop {
+            let got = done.try_recv()
+            let .Ok(batch) = got else { break }
+            state.inbox.push(move batch)
+        }
         if !git_started {
             git_started = r.send(mut state, ui.app.MAIN, Msg.GitStep, |mut s, move msg, mut cmds| { handle(mut s, move msg, mut cmds) })
         }
@@ -40,5 +66,4 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, 
             })
         }
     }
-    0
 }

@@ -85,6 +85,18 @@ pub struct State {
     /// Git details of the project in the panel.
     pub repo: Option<RepoDetail> = .None,
     pub confirm_push: bool = false,
+    /// Counts scans, so answers from an older one are dropped.
+    pub gen: u64 = 0,
+    /// A new job is waiting to be given to the worker.
+    pub want_git: bool = false,
+    /// A timer is running to collect the worker's answers.
+    pub polling: bool = false,
+    /// Answers received and not yet applied.
+    pub inbox: Vec<GitBatch> = Vec.new(),
+    /// Your commits as this job finds them.
+    pub fresh: Vec<Commit> = Vec.new(),
+    /// Last time's answers are on screen.
+    pub had_cache: bool = false,
     /// The patterns that pick your commits out of a log.
     pub authors: Vec<str> = Vec.new(),
     /// Your commits of the last year, each counted once.
@@ -234,16 +246,17 @@ fn attention_count(s: State) -> u64 {
     n
 }
 
-/// Forget what git said and line up every project to be read again.
+/// Line up every project to be read again. What is on screen stays until the
+/// new answers arrive.
 fn State.queue_git(mut s: State) {
     let paths: Vec<str> = Vec.new()
     for i in 0..s.projects.len() {
         paths.push(s.projects[i].path.clone())
     }
-    s.git = Vec.new()
+    s.gen = s.gen + 1
+    s.want_git = true
     s.git_queue = paths
-    s.authors = Vec.new()
-    s.commits = Vec.new()
+    s.fresh = Vec.new()
     s.seen = Set.new()
 }
 
@@ -256,50 +269,82 @@ fn is_repo(s: State, path: str) -> bool {
     false
 }
 
-/// Read the next batch of projects: git, then when each was last worked on.
-fn State.git_step(mut s: State) -> () needs { std.sys.Fs, std.sys.Process } {
-    if s.authors.is_empty() && !s.git_queue.is_empty() {
-        let repos: Vec<str> = Vec.new()
-        for p in s.git_queue {
-            if is_repo(s, p) {
-                repos.push(p.clone())
+/// The projects still to be read, as a job for the worker.
+fn State.git_job(s: State) -> GitJob {
+    let targets: Vec<Target> = Vec.new()
+    for p in s.git_queue {
+        targets.push(Target { path: p.clone(), repo: is_repo(s, p) })
+    }
+    GitJob { gen: s.gen, targets: targets, emails: s.store.emails.clone() }
+}
+
+/// Take in a batch of answers from the worker.
+fn State.apply(mut s: State, batch: GitBatch) -> () needs { std.sys.Fs } {
+    if batch.gen != s.gen {
+        return
+    }
+    s.authors = batch.authors.clone()
+    let read: Set<str> = Set.new()
+    for r in batch.reads {
+        let _new = read.insert(r.path.clone())
+        s.store.set_activity(r.path, r.touched_ns)
+        if r.git is .Some(info) {
+            s.put_git(info.clone())
+        }
+        for c in r.commits {
+            if s.seen.insert(c.hash.clone()) {
+                s.fresh.push(c.clone())
             }
         }
-        s.authors = read_authors(repos, s.store.emails)
     }
-    let batch: Vec<str> = Vec.new()
-    let repos: Vec<str> = Vec.new()
     let rest: Vec<str> = Vec.new()
     for p in s.git_queue {
-        if batch.len() + repos.len() >= GIT_BATCH {
+        if !read.contains(p) {
             rest.push(p.clone())
-        } else if is_repo(s, p) {
-            repos.push(p.clone())
-        } else {
-            batch.push(p.clone())
         }
     }
     s.git_queue = rest
-    let mine = read_commits(repos, s.authors)
-    let infos = read_git(repos)
-    for i in 0..repos.len() {
-        s.store.set_activity(repos[i], last_touched(repos[i], mine[i], infos[i].changed))
-        for c in mine[i] {
-            if s.seen.insert(c.hash.clone()) {
-                s.commits.push(c.clone())
-            }
-        }
-    }
-    for info in move infos {
-        s.git.push(move info)
-    }
-    for p in batch {
-        s.store.set_activity(p, last_touched(p, Vec.new(), Vec.new()))
+    // With nothing cached, show commits as they come in.
+    if !s.had_cache || s.git_queue.is_empty() {
+        s.commits = s.fresh.clone()
     }
     s.reload_keeping_selection()
     if s.git_queue.is_empty() {
-        s.save_quiet()
+        s.finish_git()
     }
+}
+
+fn State.put_git(mut s: State, info: GitInfo) {
+    for k in 0..s.git.len() {
+        if s.git[k].path == info.path {
+            s.git[k] = info.clone()
+            return
+        }
+    }
+    s.git.push(info.clone())
+}
+
+/// Drop projects that are gone, and save what was learned for the next launch.
+fn State.finish_git(mut s: State) -> () needs { std.sys.Fs } {
+    let kept: Vec<GitInfo> = Vec.new()
+    for g in s.git {
+        if is_repo(s, g.path) {
+            kept.push(g.clone())
+        }
+    }
+    s.git = kept
+    s.had_cache = true
+    s.save_quiet()
+    save_cache(cache_path(s.path), GitCache { git: s.git.clone(), commits: s.commits.clone() })
+}
+
+/// Read one batch here and now. The app uses the worker instead; this is for
+/// code that has no window loop.
+pub fn State.git_step(mut s: State) -> () needs { std.sys.Fs, std.sys.Process } {
+    let job = s.git_job()
+    let to = if job.targets.len() > GIT_BATCH { GIT_BATCH } else { job.targets.len() }
+    let batch = read_batch(job, job_authors(job), 0, to)
+    s.apply(batch)
 }
 
 /// Reload after dates changed. Cards reorder, so the selection follows its path.
@@ -316,6 +361,13 @@ fn State.reload_keeping_selection(mut s: State) {
         }
         // It dropped out of this view: do not show another project in its place.
         s.details = false
+    }
+}
+
+fn State.start_polling(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    if !s.polling {
+        s.polling = true
+        cmds.send(Msg.GitStep)
     }
 }
 
@@ -435,7 +487,12 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs, std.sys.
     }
     s.refresh()
     s.editors = installed_editors(std.sys.Env.var("HOME") ?? "".clone())
+    let cache = load_cache(cache_path(path))
+    s.git = cache.git.clone()
+    s.commits = cache.commits.clone()
+    s.had_cache = !s.git.is_empty()
     s.queue_git()
+    s.polling = true
     if broken is .Some(copy) {
         s.status = line("The store file was unreadable. A copy is at", copy)
     }
@@ -627,7 +684,7 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         Msg.Rescan => {
             s.refresh()
             s.queue_git()
-            cmds.send(Msg.GitStep)
+            s.start_polling(mut cmds)
         }
         Msg.ChooseRoot => {
             let picked = choose_root(s.root.clone())
@@ -636,14 +693,18 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.store.root = s.root.clone()
                 s.refresh()
                 s.queue_git()
-                cmds.send(Msg.GitStep)
+                s.start_polling(mut cmds)
             }
         }
         Msg.GitStep => {
-            s.git_step()
-            if !s.git_queue.is_empty() {
-                // The pause lets the window draw and take input between batches.
-                cmds.after(std.time.millis(30), Msg.GitStep)
+            let got = s.inbox.clone()
+            s.inbox = Vec.new()
+            for batch in got {
+                s.apply(batch)
+            }
+            s.polling = !s.git_queue.is_empty()
+            if s.polling {
+                cmds.after(std.time.millis(100), Msg.GitStep)
             }
         }
         Msg.Run(i) => {
