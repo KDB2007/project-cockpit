@@ -31,15 +31,15 @@ Each folder has different facts: unknown language, unknown run command, unknown 
 
 - Pick one root folder to scan. Default suggestion: `~/Downloads/Work/Programming`.
 - Scan folders (limited depth) and find projects by marker files.
-- Store scan results in a local SQLite file.
+- Store scan results in one JSON file.
 - One desktop window with two panes:
   - **Left:** filter box + list of projects (name, kind, last change).
   - **Right:** details of the selected project + action buttons.
 - Actions:
   - Open in Finder.
   - Open in Terminal (at the project folder).
-  - Open in editor (configurable app name, default to try `Cursor`, then `Visual Studio Code`, then fall back to Finder).
-  - Copy path to clipboard.
+- Pin and notes fields on each project.
+- Choose root button.
 - Rescan button and change-root action.
 - Plain error states: "Folder not found", "Scan failed: permission denied".
 
@@ -57,11 +57,11 @@ Each folder has different facts: unknown language, unknown run command, unknown 
 ## 3. Daily flow
 
 1. Open the app.
-2. It loads the last scan from SQLite and shows the project list at once.
-3. If the database is empty or stale, it runs a scan in the background and fills the list.
+2. It loads the last scan from the JSON file and shows the project list at once.
+3. If the file is empty or stale, it runs a scan in the background and fills the list.
 4. You type in the filter box to find a project.
 5. You click a project. The right pane shows facts and run commands found in config files.
-6. You press **Terminal** or **Finder** or **Editor**, and the app opens it at that folder.
+6. You press **Terminal** or **Finder**, and the app opens it at that folder.
 7. **Rescan** updates the list when folders change.
 
 ---
@@ -94,51 +94,34 @@ A project with more than one marker gets all kinds, e.g. `Node / Web + Git repo`
 
 ---
 
-## 5. Data model (SQLite)
+## 5. Data model (one JSON file)
 
-File: `~/Library/Application Support/ProjectCockpit/cockpit.db` (create folder if missing).
-Use `bsqlite` package (SQLite 3 written in Blood).
+File: `~/Library/Application Support/ProjectCockpit/cockpit.json` (create folder if missing).
+Written with `std.json` (`@derive(std.Json)` structs).
 
-```sql
-CREATE TABLE IF NOT EXISTS settings (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS scan_runs (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    root        TEXT NOT NULL,
-    started_at  TEXT NOT NULL,      -- ISO 8601 UTC
-    ended_at    TEXT,
-    found       INTEGER NOT NULL DEFAULT 0,
-    skipped     INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS projects (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
-    path       TEXT NOT NULL UNIQUE,
-    name       TEXT NOT NULL,
-    kinds      TEXT NOT NULL,       -- comma list, e.g. "node,git"
-    size_bytes INTEGER NOT NULL DEFAULT 0,  -- optional in v1
-    modified_at TEXT,               -- newest mtime of marker files, ISO 8601 UTC
-    git_branch TEXT,
-    run_cmds   TEXT NOT NULL DEFAULT '',  -- JSON array of {label, cmd, source}
-    pinned     INTEGER NOT NULL DEFAULT 0,
-    notes      TEXT NOT NULL DEFAULT '',
-    last_seen_run INTEGER             -- scan_runs.id
-);
+```json
+{
+  "settings": { "root": "...", "depth": 3, "last_scan_at": "2026-12-23T12:00:00Z" },
+  "projects": [
+    {
+      "path": "/Users/me/Downloads/Work/Programming/TACT Platform",
+      "name": "TACT Platform",
+      "kinds": ["node", "git"],
+      "modified_at": "2026-12-11T09:30:00Z",
+      "git_branch": "main",
+      "run_cmds": [{ "label": "dev", "cmd": "npm run dev", "source": "package.json" }],
+      "pinned": false,
+      "notes": ""
+    }
+  ]
+}
 ```
 
-Settings keys:
-- `root` — scanned folder.
-- `editor` — editor app name for `open -a`.
-- `depth` — scan depth (default `3`).
-- `last_scan_at` — ISO 8601 UTC.
-
 Design rules:
-- A rescan updates existing rows by `path`. Projects that vanished in the scan are deleted from the table (not from disk).
-- All writes in the SQLite open/close of the app, or one short transaction per scan.
-- The database never stores file contents.
+- A rescan replaces the project list by `path`. Pin and notes are kept per path, so they survive a rescan.
+- One write per scan: write a temp file, then rename it over the old one.
+- A missing or broken file is an empty list, not an error.
+- The file never stores file contents.
 
 ---
 
@@ -150,7 +133,6 @@ Design rules:
 |---|---|---|
 | `ui` | native GUI | `Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }` |
 | `ui.app` | `ui.app.run` one-window loop | `Dep { name: "ui.app", source: .Blood, allow_ffi: true }` + grant for `ui` via `ui.app` |
-| `bsqlite` | SQLite file storage | `Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }` |
 
 Note: `blood pkg add` prints the exact manifest and grant lines. Paste those, then run `blood pkg lock`.
 
@@ -166,10 +148,10 @@ Project Cockpit/
   app.blood            State, Msg, draw(state, view), on(state, msg, cmds)
   model.blood          Project, Kind, RunCmd, ScanResult types + helpers
   scan.blood           folder walking, marker detection, parsing package.json / Cargo.toml, git HEAD read
-  db.blood             open DB, create tables, load/save settings, projects, scan runs
-  actions.blood        open in Finder / Terminal / editor, clipboard
+  store.blood          load and save the JSON file
+  actions.blood        open in Finder / Terminal
   scan_tests.blood     tests for detection and parsing on MemFs
-  db_tests.blood       tests for SQL round trips on in-memory SQLite
+  store_tests.blood    tests for the JSON round trip
   app_tests.blood      headless UI + state flow tests
 ```
 
@@ -180,11 +162,10 @@ Keep `main.blood` tiny. Put all logic in testable modules.
 - `std.sys.Fs` — scan, read markers, read git HEAD, create DB folder.
 - `std.sys.Env` — home folder (`HOME`), app support path.
 - `std.sys.Clock` — timestamps (or `std.time` as used by guides).
-- `std.sys.Stdio` — bsqlite needs it.
 - `std.sys.Process` (or the exact name the std guide gives) — run `open` to launch Finder, Terminal, editor.
 - UI: `ui.WindowHost` provided at the root for `ui.app.run`.
 
-Every helper that touches these gets `needs { ... }` in its signature. Tests replace Fs with MemFs and SQLite with a memory DB.
+Every helper that touches these gets `needs { ... }` in its signature. Tests replace Fs with MemFs.
 
 ### Window and UI plan
 
@@ -201,8 +182,8 @@ One dark window, default size about 1000 x 640, resizable.
 |   stockfish              |  Git branch: main                 |
 |   stockfish/app          |  Run commands:                    |
 |   blood                  |    dev   -> npm run dev           |
-|   Portfolio v3           |  [ Finder ] [ Terminal ] [ Editor ]|
-|   ...                    |  [ Copy path ]                    |
+|   Portfolio v3           |  [ Finder ] [ Terminal ]          |
+|   ...                    |                                   |
 |                          |  Notes: [ editable text later ]   |
 +--------------------------+-----------------------------------+
 | 12 projects · scanned 2 min ago · 1 skipped                  |
@@ -226,8 +207,6 @@ UI rules:
 
 - **Finder:** `open <path>` or `open -R <path>` (reveal). Use `open -R` to reveal the folder in its parent.
 - **Terminal:** `open -a Terminal <path>`.
-- **Editor:** `open -a "<editor>" <path>`; if that fails, open Finder and show a word in the status bar.
-- **Copy path:** clipboard function from std/ui if present; else skip for v1 and show path selectable text. (Check exact API before coding.)
 - The app does not run project code in v1. It only opens apps at the folder.
 
 ### Error handling
@@ -245,7 +224,7 @@ UI rules:
 |---|---|---|
 | M0 | Manifest + deps + sample window | `blood check` passes; window opens with "Project Cockpit" |
 | M1 | Scan core | `scan` finds projects in a test folder; unit tests pass on MemFs |
-| M2 | SQLite store | schema created; save + load round trip passes in tests |
+| M2 | JSON store | file created; save + load round trip passes in tests |
 | M3 | List screen | opens fast from DB; shows projects; filter works; scan fills list |
 | M4 | Detail + actions | select a project, see facts, Finder/Terminal/editor open |
 | M5 | Polish | rescan, choose root, empty/error states, README, run command |
@@ -259,9 +238,9 @@ Final check: `blood build cockpit.main -o ...` and run the binary by hand.
 
 - The app opens as a normal macOS window from one command.
 - It scans `~/Downloads/Work/Programming` and lists at least 8 real projects correctly.
-- It stores data in one SQLite file and reloads it on restart.
+- It stores data in one JSON file and reloads it on restart.
 - Filter and select work with mouse and keyboard.
-- Finder, Terminal, and Editor buttons open the right folder.
+- Finder and Terminal buttons open the right folder.
 - Rescan reflects a new folder without restart.
 - Tests exist for detection, parsing, and DB round trip, and they pass.
 - `blood check` and `blood test` pass.
@@ -271,8 +250,7 @@ Final check: `blood build cockpit.main -o ...` and run the binary by hand.
 ## 9. Risks and open questions
 
 1. **`ui` on this Mac:** needs Xcode CLT 16.3+ and GPU libs. This Mac has full Xcode and Apple clang 21, so likely fine. Check early with M0.
-2. **Process spawn in std:** need the exact API and effect name for running `open`. Check with `blood guide` / `blood map` before M4. If process spawn is blocked, v1 fallback: show the command and copy it to clipboard.
-3. **Clipboard API:** not confirmed in the guides. Check before promising "Copy path".
+2. **Process spawn in std:** need the exact API and effect name for running `open`. Check with `blood guide` / `blood map` before M4. If process spawn is blocked, v1 fallback: show the command as text in the status bar.
 4. **Folder permissions (TCC):** scanning Downloads/Desktop/Documents can trigger a macOS permission prompt. Handle "permission denied" as skipped, and tell the user in the status bar.
 5. **Big folders:** depth limit and skip list keep scans fast. Never walk `node_modules` or `target`.
 6. **Blood pre-alpha:** compiler API and std may change. Pin 0.0.19 in `package.lock`; note the version in README.

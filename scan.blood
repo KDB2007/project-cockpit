@@ -1,0 +1,286 @@
+namespace cockpit
+
+/// Stop after this many projects and say so, so a huge tree cannot hang the app.
+const MAX_PROJECTS: u64 = 500
+
+/// How deep the scan looks, root = 0.
+pub const DEFAULT_DEPTH: u64 = 3
+
+/// Folders never walked into.
+fn skip_name(name: str) -> bool {
+    let names = [
+        "node_modules",
+        ".git",
+        "target",
+        "build",
+        "dist",
+        ".next",
+        ".venv",
+        "venv",
+        "Pods",
+        "DerivedData",
+        ".DS_Store",
+    ]
+    for n in names {
+        if n == name {
+            return true
+        }
+    }
+    false
+}
+
+/// The last path part, used as the project name.
+pub fn leaf(path: str) -> str {
+    let at: u64 = 0
+    for i in 0..path.len() {
+        if path.byte(i) == 47 {
+            at = i + 1
+        }
+    }
+    path[at..].clone()
+}
+
+/// Read a text file, or None when it is missing or unreadable.
+fn read_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
+}
+
+/// List a folder, or None when it cannot be read.
+fn list_opt(dir: str) -> Option<Vec<std.sys.DirEntry>> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.list(dir)?) } catch { _ => .None }
+}
+
+/// Change time of a folder in ns since 1970, or 0 when unknown.
+fn dir_modified(path: str) -> i64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.modified.ns } catch { _ => 0 }
+}
+
+/// Branch name from the text of `.git/HEAD`.
+pub fn head_branch(text: str) -> Option<str> {
+    let t = text.trim()
+    if t.starts_with("ref: refs/heads/") {
+        let name = t[16..].clone()
+        if name.is_empty() { .None } else { .Some(name) }
+    } else if t.len() >= 40 {
+        .Some("detached".clone())
+    } else {
+        .None
+    }
+}
+
+/// The text between `key` and the next quote.
+fn after(text: str, key: str) -> Option<str> {
+    let found = try { Option.Some(text.find(key)?) } catch { _ => .None }
+    let .Some(i) = found else { return .None }
+    let rest = text[i + key.len()..].clone()
+    let end = try { Option.Some(rest.find("\"")?) } catch { _ => .None }
+    let .Some(j) = end else { return .None }
+    .Some(rest[0..j].clone())
+}
+
+/// Package name from a `Cargo.toml`.
+pub fn cargo_name(text: str) -> Option<str> {
+    after(text, "name = \"")
+}
+
+/// Package name from a `package.blood`.
+pub fn blood_name(text: str) -> Option<str> {
+    after(text, "name: \"")
+}
+
+/// Module name from a `go.mod`.
+pub fn go_module(text: str) -> Option<str> {
+    for line in text.lines() {
+        let t = line.trim()
+        if t.starts_with("module ") {
+            let m = t[7..].clone()
+            if !m.is_empty() {
+                return .Some(m)
+            }
+        }
+    }
+    .None
+}
+
+fn npm_cmd(script: str) -> str {
+    let s: str = "npm run ".clone()
+    let out: str = s
+    out.push(script)
+    out
+}
+
+fn collect_scripts(c: std.json.Cursor, mut out: Vec<RunCmd>) -> u64 fails { std.json.Bad, std.Malformed } {
+    let scripts = c.field("scripts")?
+    if scripts.kind()? != .Object {
+        return 0
+    }
+    let it = scripts
+    let n: u64 = 0
+    loop {
+        let .Some(f) = it.next_field()? else { break }
+        let key = std.text.from_utf8_slice(f.key_raw)?
+        let cmd = try { Option.Some(f.value.as_str()?) } catch { _ => .None }
+        if cmd is .Some(text) {
+            if !text.is_empty() {
+                let cmd = npm_cmd(key)
+                out.push(RunCmd.new(move key, cmd, "package.json"))
+                n = n + 1
+            }
+        }
+    }
+    n
+}
+
+/// Run commands from the `scripts` part of a `package.json`.
+pub fn node_cmds(text: str) -> Vec<RunCmd> {
+    let out: Vec<RunCmd> = Vec.new()
+    let bytes = std.bytes.of_str(text)
+    let root = std.json.Cursor.new(bytes)
+    let _n = try { collect_scripts(root, mut out)? } catch { _ => 0 }
+    out
+}
+
+/// What the marker files in one folder say about it.
+struct Detected {
+    kinds: Vec<Kind>,
+    git_branch: Option<str> = .None,
+    run_cmds: Vec<RunCmd>,
+}
+
+fn detect(dir: str, files: Vec<str>, dirs: Vec<str>) -> Option<Detected> needs { std.sys.Fs } {
+    let d = Detected { kinds: Vec.new(), run_cmds: Vec.new() }
+
+    if dirs.contains(".git") {
+        d.kinds.push(.Git)
+        d.git_branch = match read_opt(std.path.join(std.path.join(dir, ".git"), "HEAD")) {
+            .Some(text) => head_branch(text),
+            .None => .None,
+        }
+    } else if files.contains(".git") {
+        d.kinds.push(.Git)
+    }
+
+    if files.contains("package.json") {
+        d.kinds.push(.Node)
+        if read_opt(std.path.join(dir, "package.json")) is .Some(text) {
+            for c in move node_cmds(text) {
+                if d.run_cmds.len() >= 8 {
+                    break
+                }
+                d.run_cmds.push(move c)
+            }
+        }
+    }
+
+    if files.contains("Cargo.toml") {
+        d.kinds.push(.Rust)
+        d.run_cmds.push(RunCmd.new("run", "cargo run", "Cargo.toml"))
+    }
+
+    if files.contains("go.mod") {
+        d.kinds.push(.Go)
+        d.run_cmds.push(RunCmd.new("run", "go run .", "go.mod"))
+    }
+
+    if files.contains("package.blood") {
+        d.kinds.push(.Blood)
+        d.run_cmds.push(RunCmd.new("run", "blood run", "package.blood"))
+    }
+
+    if files.contains("pyproject.toml") || files.contains("requirements.txt") || files.contains("setup.py") {
+        d.kinds.push(.Python)
+        if files.contains("main.py") {
+            d.run_cmds.push(RunCmd.new("run", "python3 main.py", "main.py"))
+        }
+    }
+
+    let swift = false
+    for n in dirs {
+        if n.ends_with(".xcodeproj") {
+            swift = true
+        }
+    }
+    if files.contains("Package.swift") {
+        swift = true
+        d.run_cmds.push(RunCmd.new("run", "swift run", "Package.swift"))
+    }
+    if swift {
+        d.kinds.push(.Swift)
+    }
+
+    if files.contains("deno.json") || files.contains("deno.jsonc") || files.contains("bun.lockb") {
+        d.kinds.push(.Deno)
+    }
+
+    if d.kinds.is_empty() { .None } else { .Some(move d) }
+}
+
+struct ScanState {
+    max_depth: u64,
+    projects: Vec<Project>,
+    skipped: u64,
+    truncated: bool,
+}
+
+fn ScanState.walk(mut st: ScanState, dir: str, depth: u64) needs { std.sys.Fs } {
+        if st.projects.len() >= MAX_PROJECTS {
+            st.truncated = true
+            return
+        }
+
+        let listed = list_opt(dir)
+        let .Some(entries) = listed else {
+            st.skipped = st.skipped + 1
+            return
+        }
+
+        let files: Vec<str> = Vec.new()
+        let dirs: Vec<str> = Vec.new()
+        for e in move entries {
+            match e.kind {
+                .File => files.push(move e.name),
+                .Dir => dirs.push(move e.name),
+                _ => {}
+            }
+        }
+
+        if detect(dir, files, dirs) is .Some(d) {
+            let p = Project {
+                path: dir.clone(),
+                name: leaf(dir),
+                kinds: move d.kinds,
+                modified_ns: dir_modified(dir),
+                git_branch: move d.git_branch,
+                run_cmds: move d.run_cmds,
+            }
+            st.projects.push(move p)
+        }
+
+        if depth < st.max_depth {
+            for name in dirs {
+                if !skip_name(name) {
+                    st.walk(std.path.join(dir, name), depth + 1)
+                }
+            }
+        }
+}
+
+/// Scan a folder and everything below it, to [[DEFAULT_DEPTH]].
+pub fn scan(root: str) -> ScanResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    scan_with_depth(root, DEFAULT_DEPTH)?
+}
+
+/// Scan a folder to a chosen depth. Fails when the root itself cannot be read.
+pub fn scan_with_depth(root: str, max_depth: u64) -> ScanResult needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(root)? {
+        fail std.sys.io(.NotFound, root)
+    }
+    let st = ScanState { max_depth: max_depth, projects: Vec.new(), skipped: 0, truncated: false }
+    st.walk(root, 0)
+    ScanResult {
+        root: root.clone(),
+        projects: move st.projects,
+        skipped: st.skipped,
+        truncated: st.truncated,
+    }
+}

@@ -1,0 +1,80 @@
+namespace cockpit
+
+/// What a project folder is, from the marker files it holds.
+@derive(Copy, Eq)
+pub enum Kind {
+    Git,
+    Node,
+    Rust,
+    Go,
+    Python,
+    Blood,
+    Swift,
+    Deno,
+}
+
+/// The text shown for a kind in the list and the detail pane.
+pub fn Kind.label(k: Kind) -> str {
+    match k {
+        .Git => "Git repo",
+        .Node => "Node / Web",
+        .Rust => "Rust",
+        .Go => "Go",
+        .Python => "Python",
+        .Blood => "Blood",
+        .Swift => "Swift / Xcode",
+        .Deno => "Deno / Bun",
+    }
+}
+
+/// One run command found in a project config file.
+@derive(Eq)
+pub struct RunCmd {
+    pub label: str,
+    pub cmd: str,
+    pub source: str,
+}
+
+pub fn RunCmd.new(move label: str, move cmd: str, move source: str) -> RunCmd {
+    RunCmd { label: label, cmd: cmd, source: source }
+}
+
+/// One project folder found by a scan.
+@derive(Eq)
+pub struct Project {
+    pub path: str,
+    pub name: str,
+    pub kinds: Vec<Kind>,
+    /// Change time of the folder, in ns since 1970. 0 means unknown.
+    pub modified_ns: i64 = 0,
+    pub git_branch: Option<str> = .None,
+    pub run_cmds: Vec<RunCmd>,
+}
+
+pub fn Project.has_kind(p: Project, k: Kind) -> bool {
+    p.kinds.contains(k)
+}
+
+/// Kind labels joined for one line, e.g. "Node / Web, Git repo".
+pub fn Project.kind_text(p: Project) -> str {
+    let parts: Vec<str> = Vec.new()
+    for k in p.kinds {
+        parts.push(k.label().clone())
+    }
+    std.text.join(parts, ", ")
+}
+
+/// Every project one scan found under a root folder.
+@derive(Eq)
+pub struct ScanResult {
+    pub root: str,
+    pub projects: Vec<Project>,
+    /// Folders that could not be read, such as permission errors.
+    pub skipped: u64,
+    /// True when the project cap stopped the scan early.
+    pub truncated: bool,
+}
+
+pub fn ScanResult.new(root: str) -> ScanResult {
+    ScanResult { root: root.clone(), projects: Vec.new(), skipped: 0, truncated: false }
+}

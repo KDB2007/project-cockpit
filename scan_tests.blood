@@ -1,0 +1,112 @@
+namespace cockpit
+
+test "head_branch reads a branch ref" {
+    assert head_branch("ref: refs/heads/main\n") == .Some("main".clone())
+}
+
+test "head_branch reads a detached head" {
+    let hex = "0123456789abcdef0123456789abcdef01234567\n"
+    assert head_branch(hex) == .Some("detached".clone())
+}
+
+test "head_branch rejects junk" {
+    assert head_branch("nonsense").is_none()
+}
+
+test "node_cmds reads scripts" {
+    let json = "{\"name\":\"app\",\"scripts\":{\"dev\":\"vite\",\"test\":\"vitest\"}}"
+    let cmds = node_cmds(json)
+    assert cmds.len() == 2
+    assert cmds[0].label == "dev"
+    assert cmds[0].cmd == "npm run dev"
+    assert cmds[0].source == "package.json"
+}
+
+test "node_cmds reads no scripts from a broken file" {
+    assert node_cmds("{not json").is_empty()
+}
+
+test "node_cmds reads no scripts from a file without scripts" {
+    assert node_cmds("{\"name\":\"app\"}").is_empty()
+}
+
+test "cargo_name reads the package name" {
+    let text = "[package]\nname = \"stockfish\"\nversion = \"0.1.0\"\n"
+    assert cargo_name(text) == .Some("stockfish".clone())
+}
+
+test "blood_name reads the package name" {
+    let text = "Package {\n    name: \"cockpit\"\n}\n"
+    assert blood_name(text) == .Some("cockpit".clone())
+}
+
+test "go_module reads the module line" {
+    let text = "module github.com/kdb/app\n\ngo 1.22\n"
+    assert go_module(text) == .Some("github.com/kdb/app".clone())
+}
+
+test "leaf takes the last path part" {
+    assert leaf("/work/Programming/stockfish") == "stockfish"
+}
+
+test "scan finds projects and skips node_modules" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/root/web/node_modules/pkg")?
+        std.sys.Fs.make_dir_all("/root/web/.git")?
+        std.sys.Fs.make_dir_all("/root/rustcrate")?
+        std.sys.Fs.make_dir_all("/root/plain")?
+        std.sys.write_text("/root/web/.git/HEAD", "ref: refs/heads/main\n")?
+        std.sys.write_text("/root/web/package.json", "{\"scripts\":{\"dev\":\"vite\"}}")?
+        std.sys.write_text("/root/web/node_modules/pkg/package.json", "{\"name\":\"pkg\"}")?
+        std.sys.write_text("/root/rustcrate/Cargo.toml", "[package]\nname = \"rustcrate\"\n")?
+
+        let r = scan("/root")?
+        assert r.projects.len() == 2
+
+        let found_web = false
+        let found_rust = false
+        for p in r.projects {
+            if p.name == "web" {
+                found_web = true
+                assert p.has_kind(Kind.Node)
+                assert p.has_kind(Kind.Git)
+                assert p.git_branch == .Some("main".clone())
+                assert p.run_cmds.len() == 1
+                assert p.run_cmds[0].cmd == "npm run dev"
+                assert p.kind_text() == "Git repo, Node / Web"
+            }
+            if p.name == "rustcrate" {
+                found_rust = true
+                assert p.kind_text() == "Rust"
+            }
+            assert p.name != "pkg"
+            assert p.name != "plain"
+        }
+        assert found_web
+        assert found_rust
+        assert r.skipped == 0
+        assert !r.truncated
+    }
+}
+
+test "scan stops at the depth limit" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/root/one/two/three")?
+        std.sys.write_text("/root/one/two/three/go.mod", "module example.com/three\n")?
+
+        let shallow = scan_with_depth("/root", 1)?
+        assert shallow.projects.is_empty()
+
+        let deep = scan_with_depth("/root", 3)?
+        assert deep.projects.len() == 1
+        assert deep.projects[0].name == "three"
+        assert deep.projects[0].has_kind(Kind.Go)
+    }
+}
+
+test "scan reports a missing root" {
+    provide { std.sys.MemFs } {
+        let got = try { Option.Some(scan("/nope")?) } catch { _ => .None }
+        assert got.is_none()
+    }
+}
