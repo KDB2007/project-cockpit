@@ -31,6 +31,13 @@ a chart of when projects last changed, and the selected project at the bottom.
 
 A project is shown as Active when its folder changed in the last 30 days.
 
+## Fonts
+
+The app uses Geist and Geist Mono from `fonts/` (SIL Open Font License, see
+`fonts/OFL.txt`). It looks in `./fonts`, then beside the program, then in
+`~/Library/Application Support/ProjectCockpit/fonts`. Without them it uses the
+system fonts.
+
 ## Where the data lives
 
 ```
@@ -70,7 +77,8 @@ The tests use `MemFs`, so they never touch your files.
 | `main.blood` | the entry point: provides services and runs the window |
 | `app.blood` | state, messages and the update handler |
 | `draw.blood` | styles, pages and panels |
-| `art.blood` | canvas drawings: the red arc, the chart, the mark |
+| `art.blood` | canvas drawings: the chart, the pulse line, the mark |
+| `fonts.blood` | finds the Geist files and picks the faces |
 | `insights.blood` | the counts behind the home page |
 | `screen.blood` | filter and selection helpers |
 | `model.blood` | `Project`, `Kind`, `RunCmd`, `ScanResult` |

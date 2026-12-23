@@ -1,0 +1,77 @@
+namespace cockpit
+
+/// User face slots for the bundled Geist files.
+const FACE_GEIST: u8 = 16
+const FACE_GEIST_MEDIUM: u8 = 17
+const FACE_GEIST_SEMIBOLD: u8 = 18
+/// SemiBold again, with tabular numerals switched on.
+const FACE_GEIST_FIGURES: u8 = 19
+const FACE_GEIST_MONO: u8 = 20
+
+/// The faces the styles use.
+@derive(Copy)
+pub struct Faces {
+    pub body: u8,
+    pub medium: u8,
+    pub strong: u8,
+    pub figures: u8,
+    pub mono: u8,
+}
+
+/// Geist when its files were found, else the system faces.
+pub fn faces(geist: bool) -> Faces {
+    if geist {
+        return Faces {
+            body: FACE_GEIST,
+            medium: FACE_GEIST_MEDIUM,
+            strong: FACE_GEIST_SEMIBOLD,
+            figures: FACE_GEIST_FIGURES,
+            mono: FACE_GEIST_MONO,
+        }
+    }
+    Faces {
+        body: ui.FACE_REGULAR,
+        medium: ui.FACE_MEDIUM,
+        strong: ui.FACE_SEMIBOLD,
+        figures: ui.FACE_SEMIBOLD,
+        mono: ui.FACE_MONO,
+    }
+}
+
+fn has_fonts(dir: str) -> bool needs { std.sys.Fs } {
+    for name in ["Geist-Regular.ttf", "Geist-Medium.ttf", "Geist-SemiBold.ttf", "GeistMono-Regular.ttf"] {
+        let there = try { std.sys.Fs.exists(std.path.join(dir, name))? } catch { _ => false }
+        if !there {
+            return false
+        }
+    }
+    true
+}
+
+/// The folder holding the Geist files: `fonts` in the current folder, `fonts`
+/// beside the program as it was launched, or the app's support folder.
+pub fn font_dir() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if has_fonts("./fonts") {
+        return .Some("./fonts".clone())
+    }
+    let launched = std.sys.Env.var("_") ?? "".clone()
+    if launched.contains("/") {
+        let at: u64 = 0
+        for i in 0..launched.len() {
+            if launched.byte(i) == 47 {
+                at = i
+            }
+        }
+        let beside = launched[0..at].clone()
+        beside.push("/fonts")
+        if has_fonts(beside) {
+            return .Some(beside)
+        }
+    }
+    let support = std.sys.Env.var("HOME") ?? "".clone()
+    support.push("/Library/Application Support/ProjectCockpit/fonts")
+    if has_fonts(support) {
+        return .Some(support)
+    }
+    .None
+}

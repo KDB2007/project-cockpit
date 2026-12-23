@@ -54,6 +54,8 @@ pub struct State {
     pub now_ns: i64 = 0,
     /// Wall clock of the last scan that worked. 0 means none yet.
     pub scanned_ns: i64 = 0,
+    /// True when the bundled Geist fonts were found and loaded.
+    pub geist: bool = false,
 }
 
 fn count_line(n: u64, skipped: u64) -> str {
