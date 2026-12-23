@@ -32,6 +32,8 @@ pub struct StoreFile {
     pub root: str,
     pub depth: u64,
     pub last_scan_at: str,
+    /// Folders the last scan could not read.
+    pub skipped: u64 = 0,
     pub projects: Vec<StoredProject>,
 }
 
@@ -41,6 +43,7 @@ pub fn StoreFile.empty() -> StoreFile {
         root: "".clone(),
         depth: DEFAULT_DEPTH,
         last_scan_at: "".clone(),
+        skipped: 0,
         projects: Vec.new(),
     }
 }
@@ -114,6 +117,7 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         root: root,
         depth: prev.depth,
         last_scan_at: at.clone(),
+        skipped: r.skipped,
         projects: projects,
     }
 }

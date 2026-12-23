@@ -1,0 +1,148 @@
+namespace cockpit
+
+@derive(Eq)
+pub enum Msg {
+    FilterChanged(str),
+    Select(u64),
+    Rescan,
+}
+
+/// Everything the window draws.
+pub struct State {
+    /// The saved data, written back after each scan.
+    pub store: StoreFile,
+    /// Where the store file lives.
+    pub path: str,
+    pub root: str,
+    pub projects: Vec<Project>,
+    pub filter: str,
+    /// Index into the filtered list, not into `projects`.
+    pub selected: u64,
+    pub status: str,
+}
+
+fn count_line(n: u64, skipped: u64) -> str {
+    let s = "".clone()
+    std.text.push_u64(mut s, n)
+    if n == 1 {
+        s.push(" project")
+    } else {
+        s.push(" projects")
+    }
+    if skipped > 0 {
+        s.push(" · ")
+        std.text.push_u64(mut s, skipped)
+        s.push(" skipped")
+    }
+    s
+}
+
+fn default_root() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "".clone()
+    let s = home
+    s.push("/Downloads/Work/Programming")
+    s
+}
+
+pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs } {
+    let store = load(path)
+    let projects: Vec<Project> = Vec.new()
+    let saved = store.projects.clone()
+    for r in move saved {
+        projects.push(r.to_project())
+    }
+    let root = if store.root.is_empty() { default_root() } else { store.root.clone() }
+    let s = State {
+        store: store,
+        path: path.clone(),
+        root: root,
+        projects: projects,
+        filter: "".clone(),
+        selected: 0,
+        status: "".clone(),
+    }
+    s.rescan()
+    s
+}
+
+/// Scan the root again, keep the list in step, and save the result.
+pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
+    s.status = "Scanning...".clone()
+    let scanned = try { scan(s.root)? } catch { _ => { s.status = "Scan failed. Check the folder and its permissions.".clone(); return } }
+    let at = "".clone()
+    let store = s.store.clone().after_scan(scanned, at)
+    s.store = store
+    let fresh: Vec<Project> = Vec.new()
+    let saved = s.store.projects.clone()
+    for r in move saved {
+        fresh.push(r.to_project())
+    }
+    s.projects = fresh
+    s.status = count_line(s.projects.len(), s.store.skipped)
+    s.selected = clamp_selected(s.projects.len(), s.selected)
+    let saved_ok = try { Option.Some(save(s.path, s.store.clone())?) } catch { _ => .None }
+    if saved_ok.is_none() {
+        s.status = "Scanned, but the save failed.".clone()
+    }
+}
+
+/// True when the filter hides every project.
+fn empty_text(total: u64) -> str {
+    if total == 0 {
+        "No projects found in this folder.".clone()
+    } else {
+        "No projects match this filter.".clone()
+    }
+}
+
+fn row_text(p: Project, selected: bool) -> str {
+    let parts: Vec<str> = Vec.new()
+    if selected {
+        parts.push("▸ ".clone())
+    } else {
+        parts.push("   ".clone())
+    }
+    parts.push(p.name.clone())
+    let kinds = p.kind_text()
+    if !kinds.is_empty() {
+        parts.push("— ".clone())
+        parts.push(kinds)
+    }
+    std.text.join(parts, " ")
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let title = v.style(ui.Style { color: .Some(ui.Theme.dark().text) })
+    let idxs = visible(s.projects, s.filter)
+    v.col("root", ui.Box { gap: 10.0, pad: ui.Insets.all(16.0) }, |mut v| {
+        v.row("head", ui.Box { gap: 8.0 }, |mut v| {
+            v.text("root", s.root.clone(), title)
+            v.button("rescan", "Rescan", Msg.Rescan)
+        })
+        v.field("filter", "Filter", s.filter.clone(), ui.FieldSpec {}, |move text| Msg.FilterChanged(text))
+        if idxs.is_empty() {
+            v.text("empty", empty_text(s.projects.len()), title)
+        } else {
+            v.scroll("list", ui.Box { h: ui.Sizing.Fill, gap: 4.0 }, |mut v| {
+                for k in 0..idxs.len() {
+                    let key = "row".clone()
+                    std.text.push_u64(mut key, k)
+                    let label = row_text(s.projects[idxs[k]], k == s.selected)
+                    v.button(key, label, Msg.Select(k))
+                }
+            })
+        }
+        v.text("status", s.status.clone(), ui.StyleId.none())
+    })
+}
+
+pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    match move msg {
+        Msg.FilterChanged(text) => {
+            s.filter = text
+            s.selected = clamp_selected(visible(s.projects, s.filter).len(), s.selected)
+        }
+        Msg.Select(i) => s.selected = i,
+        Msg.Rescan => s.rescan(),
+    }
+}

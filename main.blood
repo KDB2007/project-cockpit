@@ -1,31 +1,10 @@
 namespace cockpit
 
-@derive(Copy, Eq)
-pub enum Msg {
-    Noop,
-}
-
-@derive(Copy)
-pub struct State {
-    ready: bool = true,
-}
-
-fn draw(s: State, mut v: ui.View<Msg>) {
-    let title = v.style(ui.Style { color: .Some(ui.Theme.dark().text) })
-    v.col("root", ui.Box { gap: 8.0 }, |mut v| {
-        v.text("title", "Project Cockpit", title)
-        v.text("status", if s.ready { "M0: window skeleton. No scan yet." } else { "Starting..." }, ui.StyleId.none())
-    })
-}
-
-fn on(mut _s: State, move _msg: Msg, mut _cmds: ui.Cmds<Msg>) {}
-
 pub fn main() -> u8 {
-    provide { ui.WindowHost } {
-        ui.app.run("Project Cockpit", 1000.0, 640.0, State {}, draw, on)
+    provide { std.sys.Host, ui.WindowHost } {
+        let state = State.start(default_path())
+        ui.app.run("Project Cockpit", 1000.0, 640.0, move state, draw, |mut s, move msg, mut cmds| {
+            handle(mut s, move msg, mut cmds)
+        })
     }
-}
-
-test "state starts ready" {
-    assert State {}.ready
 }

@@ -1,0 +1,126 @@
+namespace cockpit
+
+fn test_project(path: str, name: str) -> Project {
+    let kinds: Vec<Kind> = Vec.new()
+    kinds.push(Kind.Node)
+    Project {
+        path: path.clone(),
+        name: name.clone(),
+        kinds: kinds,
+        modified_ns: 0,
+        git_branch: .None,
+        run_cmds: Vec.new(),
+    }
+}
+
+fn test_list() -> Vec<Project> {
+    let out: Vec<Project> = Vec.new()
+    out.push(test_project("/work/TACT Platform", "TACT Platform"))
+    out.push(test_project("/work/stockfish", "stockfish"))
+    out.push(test_project("/work/Portfolio", "Portfolio"))
+    out
+}
+
+test "contains_ci matches without case" {
+    assert contains_ci("TACT Platform", "tact")
+    assert contains_ci("TACT Platform", "PLATFORM")
+    assert !contains_ci("stockfish", "tact")
+    assert contains_ci("anything", "")
+}
+
+test "visible keeps every project with an empty filter" {
+    let all = visible(test_list(), "  ")
+    assert all.len() == 3
+    assert all[0] == 0
+    assert all[2] == 2
+}
+
+test "visible narrows by name and path" {
+    let got = visible(test_list(), "tact")
+    assert got.len() == 1
+    assert got[0] == 0
+
+    let by_path = visible(test_list(), "work/stock")
+    assert by_path.len() == 1
+    assert by_path[0] == 1
+}
+
+test "visible can find nothing" {
+    assert visible(test_list(), "zzz").is_empty()
+}
+
+test "clamp_selected stays inside the list" {
+    assert clamp_selected(3, 1) == 1
+    assert clamp_selected(3, 9) == 2
+    assert clamp_selected(0, 4) == 0
+}
+
+test "row_text marks the selected row" {
+    let p = test_project("/work/stockfish", "stockfish")
+    let chosen = row_text(p.clone(), true)
+    let plain = row_text(p.clone(), false)
+    assert chosen.starts_with("▸")
+    assert plain.starts_with("   ")
+    assert chosen.contains("stockfish")
+    assert chosen.contains("Node / Web")
+}
+
+test "empty_text tells the two empty cases apart" {
+    assert empty_text(0) == "No projects found in this folder."
+    assert empty_text(4) == "No projects match this filter."
+}
+
+test "count_line shows projects and skips" {
+    assert count_line(1, 0) == "1 project"
+    assert count_line(12, 0) == "12 projects"
+    assert count_line(12, 2) == "12 projects · 2 skipped"
+}
+
+test "rescan fills the list and saves the file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/root/app/.git")?
+        std.sys.write_text("/root/app/.git/HEAD", "ref: refs/heads/dev\n")?
+        std.sys.write_text("/root/app/package.json", "{\"scripts\":{\"start\":\"node .\"}}")?
+        std.sys.Fs.make_dir_all("/data")?
+
+        let s = State {
+            store: StoreFile.empty(),
+            path: "/data/cockpit.json",
+            root: "/root",
+            projects: Vec.new(),
+            filter: "".clone(),
+            selected: 3,
+            status: "".clone(),
+        }
+        s.rescan()
+
+        assert s.projects.len() == 1
+        assert s.projects[0].name == "app"
+        assert s.status == "1 project"
+        assert s.selected == 0
+        assert std.sys.Fs.exists("/data/cockpit.json")?
+
+        let saved = load("/data/cockpit.json")
+        assert saved.root == "/root"
+        assert saved.projects.len() == 1
+        assert saved.projects[0].git_branch == .Some("dev".clone())
+    }
+}
+
+test "rescan reports a bad root in the status" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let s = State {
+            store: StoreFile.empty(),
+            path: "/data/cockpit.json",
+            root: "/missing",
+            projects: Vec.new(),
+            filter: "".clone(),
+            selected: 0,
+            status: "".clone(),
+        }
+        s.rescan()
+        assert s.status.starts_with("Scan failed")
+        assert s.projects.is_empty()
+    }
+}

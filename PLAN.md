@@ -292,4 +292,5 @@ This gives a fair answer to "how good is Blood for a small desktop tool" from a 
 - M0 done: manifest, deps, window skeleton.
 - M1 done: `model.blood` and `scan.blood`, with `scan_tests.blood` on MemFs.
 - M2 done: `store.blood` (one JSON file, save/load, pins and notes kept across rescans) with `store_tests.blood`.
-- Next: M3, the list screen.
+- M3 done: `app.blood` (state, list, filter, rescan) and `screen.blood` (filter helpers), with `screen_tests.blood`. The real scan found 79 projects.
+- Next: M4, detail pane and Finder/Terminal buttons.

@@ -1,0 +1,63 @@
+namespace cockpit
+
+/// ASCII lower case of one byte, so filters work without a Unicode table.
+fn fold(b: u8) -> u8 {
+    if b >= 65 && b <= 90 { b + 32 } else { b }
+}
+
+/// True when `hay` holds `needle`, ignoring ASCII case.
+pub fn contains_ci(hay: str, needle: str) -> bool {
+    let n = needle.len()
+    if n == 0 {
+        return true
+    }
+    let h = hay.len()
+    if n > h {
+        return false
+    }
+    for i in 0..h - n + 1 {
+        let ok = true
+        let j: u64 = 0
+        loop {
+            if j >= n {
+                break
+            }
+            if fold(hay.byte(i + j)) != fold(needle.byte(j)) {
+                ok = false
+            }
+            j = j + 1
+        }
+        if ok {
+            return true
+        }
+    }
+    false
+}
+
+/// True when a project matches the filter text by name or path.
+pub fn matches(p: Project, q: str) -> bool {
+    contains_ci(p.name, q) || contains_ci(p.path, q)
+}
+
+/// Indexes of the projects that match the filter, in list order.
+pub fn visible(projects: Vec<Project>, q: str) -> Vec<u64> {
+    let out: Vec<u64> = Vec.new()
+    let text = q.trim()
+    for i in 0..projects.len() {
+        if text.is_empty() || matches(projects[i], text) {
+            out.push(i)
+        }
+    }
+    out
+}
+
+/// Keep the selection inside the list after a filter change or a rescan.
+pub fn clamp_selected(len: u64, selected: u64) -> u64 {
+    if len == 0 {
+        0
+    } else if selected >= len {
+        len - 1
+    } else {
+        selected
+    }
+}
