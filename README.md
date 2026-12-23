@@ -51,6 +51,19 @@ names git is configured with. Add other emails under Settings, then Rescan.
 
 A project is shown as Active when its folder changed in the last 30 days.
 
+## The Mac app
+
+```bash
+sh packaging/package.sh
+```
+
+This makes `dist/Project Cockpit.app` and `dist/ProjectCockpit-0.1.0.dmg`. Open
+the DMG and drag the app to Applications. It needs an Apple silicon Mac on
+macOS 15 or later.
+
+The app is signed only on this Mac and is not notarised, so another Mac blocks it
+until you allow it under System Settings, Privacy & Security.
+
 ## Fonts
 
 The app uses Geist and Geist Mono from `fonts/` (SIL Open Font License, see
