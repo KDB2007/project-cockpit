@@ -176,7 +176,7 @@ of it ending in `.bad` before starting a new one.
 
 ## Why Blood?
 
-Project Cockpit is written in Blood, a new programming language. It gave us:
+Project Cockpit is written in Blood, a new programming language. It gave me:
 
 - **Clear limits:** each function declares whether it can touch files or run
   other programs, and the compiler enforces it.
