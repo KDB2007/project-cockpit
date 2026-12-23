@@ -17,7 +17,10 @@ Written in Blood 0.0.19, with the `ui` packages.
 ## Use
 
 The home page shows four counts, four projects (pinned first, then the newest)
-and a chart of when projects last changed.
+and a chart of your commits over time.
+
+The chart counts commits of the last year on any local branch, by the emails and
+names git is configured with. Add other emails under Settings, then Rescan.
 
 - **Search** narrows the projects by name or path, ignoring case.
 - Click a card to open its details panel. **View all** lists every project, as a grid or a
@@ -96,4 +99,5 @@ The tests use `MemFs`, so they never touch your files.
 | `actions.blood` | Finder, Terminal and the folder picker |
 | `launch.blood` | run commands and editors |
 | `git.blood` | git status and the last commit |
+| `commits.blood` | which commits are yours, counted over time |
 | `*_tests.blood` | tests for scan, store and screen |

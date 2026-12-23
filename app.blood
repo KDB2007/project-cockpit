@@ -28,6 +28,7 @@ pub enum Msg {
     Run(u64),
     OpenEditor,
     SetEditor(u64),
+    EmailsChanged(str),
     /// Ask git about the next few repositories.
     GitStep,
 }
@@ -68,6 +69,11 @@ pub struct State {
     pub git_queue: Vec<str> = Vec.new(),
     /// Editors installed on this Mac.
     pub editors: Vec<str> = Vec.new(),
+    /// The patterns that pick your commits out of a log.
+    pub authors: Vec<str> = Vec.new(),
+    /// Your commits of the last year, each counted once.
+    pub commits: Vec<Commit> = Vec.new(),
+    pub seen: Set<str> = Set.new(),
 }
 
 fn count_line(n: u64, skipped: u64) -> str {
@@ -229,10 +235,16 @@ fn State.queue_git(mut s: State) {
     }
     s.git = Vec.new()
     s.git_queue = paths
+    s.authors = Vec.new()
+    s.commits = Vec.new()
+    s.seen = Set.new()
 }
 
 /// Ask about the next batch of repositories.
 fn State.git_step(mut s: State) -> () needs { std.sys.Process } {
+    if s.authors.is_empty() && !s.git_queue.is_empty() {
+        s.authors = read_authors(s.git_queue, s.store.emails)
+    }
     let batch: Vec<str> = Vec.new()
     let rest: Vec<str> = Vec.new()
     for p in s.git_queue {
@@ -243,6 +255,11 @@ fn State.git_step(mut s: State) -> () needs { std.sys.Process } {
         }
     }
     s.git_queue = rest
+    for c in move read_commits(batch, s.authors) {
+        if s.seen.insert(c.hash.clone()) {
+            s.commits.push(move c)
+        }
+    }
     for info in move read_git(batch) {
         s.git.push(move info)
     }
@@ -509,6 +526,10 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     s.status = "Could not find an editor in Applications.".clone()
                 }
             }
+        }
+        Msg.EmailsChanged(text) => {
+            s.store.emails = text
+            s.save_quiet()
         }
         Msg.SetEditor(i) => {
             if i < s.editors.len() {

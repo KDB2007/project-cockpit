@@ -227,19 +227,6 @@ test "active means changed within 30 days" {
     assert !is_active(dated("/work/a", "a", 0), 1 * DAY_NS)
 }
 
-test "change_buckets counts only changes inside the range" {
-    let got = change_buckets(five(), 5 * DAY_NS, 4)
-    assert got.len() == 8
-    let total: u64 = 0
-    for n in got {
-        total = total + n
-    }
-    assert total == 5
-    assert got[0] == 1
-    assert got[7] == 1
-    assert change_buckets(five(), 100 * DAY_NS, 30)[7] == 0
-}
-
 test "ago_text and share_text read naturally" {
     assert ago_text(0, 5) == "not yet"
     assert ago_text(1, 2) == "just now"

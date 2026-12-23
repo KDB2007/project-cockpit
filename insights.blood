@@ -30,26 +30,6 @@ fn range_days(range: u8) -> i64 {
     365
 }
 
-/// Projects counted by when they last changed, oldest slice of the range first.
-pub fn change_buckets(projects: Vec<Project>, now_ns: i64, days: i64) -> Vec<u64> {
-    let counts: [u64; 8] = [0u64; 8]
-    let span = days * DAY_NS
-    let width = span / 8
-    let start = now_ns - span
-    for p in projects {
-        if p.modified_ns > 0 && p.modified_ns >= start && p.modified_ns <= now_ns {
-            let at = ((p.modified_ns - start) / width).to_u64()
-            let k = if at >= CHART_BUCKETS { CHART_BUCKETS - 1 } else { at }
-            counts[k] = counts[k] + 1
-        }
-    }
-    let out: Vec<u64> = Vec.new()
-    for k in 0..CHART_BUCKETS {
-        out.push(counts[k])
-    }
-    out
-}
-
 /// "just now", "5 min ago" or "3 h ago".
 pub fn ago_text(then_ns: i64, now_ns: i64) -> str {
     if then_ns <= 0 {

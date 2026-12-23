@@ -1,0 +1,83 @@
+namespace cockpit
+
+/// One commit of yours.
+@derive(Eq)
+pub struct Commit {
+    pub hash: str,
+    /// Commit time in seconds since 1970.
+    pub at: i64,
+}
+
+fn add_author(mut out: Vec<str>, move pattern: str) {
+    if !out.contains(pattern) {
+        out.push(pattern)
+    }
+}
+
+/// The `--author` patterns for you: the emails and names git is configured
+/// with, plus the comma separated emails typed in Settings.
+pub fn author_patterns(emails: Vec<str>, names: Vec<str>, extra: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for e in emails {
+        if !e.is_empty() {
+            let p = "<".clone()
+            p.push(e)
+            p.push(">")
+            add_author(mut out, p)
+        }
+    }
+    for n in names {
+        if !n.is_empty() {
+            // Also matches GitHub's no-reply address, which keeps the name.
+            let p = n.clone()
+            p.push(" <")
+            add_author(mut out, p)
+        }
+    }
+    for part in extra.split(",") {
+        let e = part.trim()
+        if !e.is_empty() {
+            let p = "<".clone()
+            p.push(e)
+            p.push(">")
+            add_author(mut out, p)
+        }
+    }
+    out
+}
+
+/// Read `git log --format=%H%x09%ct`.
+pub fn parse_commits(text: str) -> Vec<Commit> {
+    let out: Vec<Commit> = Vec.new()
+    for line in text.lines() {
+        let cols = line.split("\t")
+        if cols.len() == 2 {
+            let at = try { std.num.parse_i64(cols[1])? } catch { _ => 0 }
+            if at > 0 {
+                out.push(Commit { hash: cols[0].clone(), at: at })
+            }
+        }
+    }
+    out
+}
+
+/// Commits counted by time, oldest slice of the range first.
+pub fn commit_buckets(commits: Vec<Commit>, now_ns: i64, days: i64) -> Vec<u64> {
+    let counts: [u64; 8] = [0u64; 8]
+    let span = days * DAY_NS
+    let width = span / 8
+    let start = now_ns - span
+    for c in commits {
+        let t = c.at * 1000000000
+        if t >= start && t <= now_ns {
+            let at = ((t - start) / width).to_u64()
+            let k = if at >= CHART_BUCKETS { CHART_BUCKETS - 1 } else { at }
+            counts[k] = counts[k] + 1
+        }
+    }
+    let out: Vec<u64> = Vec.new()
+    for k in 0..CHART_BUCKETS {
+        out.push(counts[k])
+    }
+    out
+}

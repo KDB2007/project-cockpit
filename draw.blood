@@ -211,8 +211,11 @@ fn rule<Msg>(mut v: ui.View<Msg>, key: str, st: ui.StyleId) {
     v.rect(key, ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 } })
 }
 
-fn stat_card<Msg>(mut v: ui.View<Msg>, key: str, title: str, num: str, note: str, lk: Look) {
+fn stat_card(mut v: ui.View<Msg>, key: str, title: str, num: str, note: str, lk: Look, move msg: Option<Msg> = .None) {
     v.col(key, ui.Box { style: lk.card, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 98.0 }, gap: 8.0, justify: ui.Justify.Center }, |mut v| {
+        if msg is .Some(m) {
+            v.on_click(m.clone())
+        }
         v.text("l", title, lk.body)
         v.row("v", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.End }, |mut v| {
             v.text("n", num, lk.big)
@@ -225,6 +228,8 @@ fn project_card<Msg>(mut v: ui.View<Msg>, key: str, p: Project, picked: bool, ac
     let st = if picked { lk.card_on } else { lk.card }
     let ring = if picked { lk.glow } else { lk.no_glow }
     v.col(key, ui.Box { style: ring, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 116.0 }, pad: ui.Insets.all(2.0) }, |mut v| {
+    // Called first inside the block, so the whole card is the control.
+    v.on_click(move msg)
     v.row("face", ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 16.0, align: ui.Align.Center }, |mut v| {
         v.col("badge", ui.Box { style: lk.badge, w: ui.Sizing.Fixed { pt: 54.0 }, h: ui.Sizing.Fixed { pt: 54.0 }, justify: ui.Justify.Center, align: ui.Align.Center }, |mut v| {
             v.text("l", kind_letter(p), lk.badge_letter)
@@ -253,7 +258,6 @@ fn project_card<Msg>(mut v: ui.View<Msg>, key: str, p: Project, picked: bool, ac
         v.text("chev", "›", lk.chev)
     })
     })
-    v.on_click(move msg)
 }
 
 fn work_text(s: State, i: u64) -> str {
@@ -343,22 +347,72 @@ fn section_head(mut v: ui.View<Msg>, key: str, title: str, link: str, lk: Look, 
     })
 }
 
+/// How long one point of the chart covers.
+fn slice_text(range: u8) -> str {
+    if range == 0 {
+        return "3 hours".clone()
+    }
+    if range == 1 {
+        return "21 hours".clone()
+    }
+    if range == 2 {
+        return "4 days".clone()
+    }
+    if range == 3 {
+        return "11 days".clone()
+    }
+    "46 days".clone()
+}
+
+fn start_text(range: u8) -> str {
+    if range == 0 {
+        return "1 day ago".clone()
+    }
+    if range == 1 {
+        return "1 week ago".clone()
+    }
+    if range == 2 {
+        return "1 month ago".clone()
+    }
+    if range == 3 {
+        return "3 months ago".clone()
+    }
+    "1 year ago".clone()
+}
+
 fn overview_panel(mut v: ui.View<Msg>, s: State, lk: Look) {
-    let counts = change_buckets(s.projects, s.now_ns, range_days(s.range))
-    let changed: u64 = 0
+    let counts = commit_buckets(s.commits, s.now_ns, range_days(s.range))
+    let total: u64 = 0
+    let peak: u64 = 0
     for n in counts {
-        changed = changed + n
+        total = total + n
+        if n > peak {
+            peak = n
+        }
     }
     v.col("overview", ui.Box { style: lk.panel, w: ui.Sizing.Fixed { pt: 372.0 }, h: ui.Sizing.Hug, gap: 12.0 }, |mut v| {
         v.row("top", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center }, |mut v| {
-            v.text("t", "Project Overview", lk.title)
-            let badge = "".clone()
-            std.text.push_u64(mut badge, changed)
-            badge.push(" changed")
+            v.text("t", "Your Commits", lk.title)
+            let badge = num_text(total)
+            badge.push(if total == 1 { " commit" } else { " commits" })
             v.text("n", badge, lk.note)
         })
         rule(mut v, "r1", lk.hair)
-        chart(mut v, "chart", counts, 334.0, 132.0)
+        let top = "peak ".clone()
+        std.text.push_u64(mut top, peak)
+        top.push(" per ")
+        top.push(slice_text(s.range))
+        if !s.git_queue.is_empty() {
+            top.push(" · still reading")
+        } else if s.authors.is_empty() {
+            top = "Set git user.email to count commits".clone()
+        }
+        v.text("peak", top, lk.tiny)
+        chart(mut v, "chart", counts, 334.0, 118.0)
+        v.row("axis", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
+            v.text("from", start_text(s.range), lk.meta)
+            v.text("to", "now", lk.meta)
+        })
         v.row("ranges", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center }, |mut v| {
             v.button_styled("d1", "1D", if s.range == 0 { lk.chip_on } else { lk.link }, Msg.SetRange(0))
             v.button_styled("w1", "1W", if s.range == 1 { lk.chip_on } else { lk.link }, Msg.SetRange(1))
@@ -411,8 +465,7 @@ fn home_page(mut v: ui.View<Msg>, s: State, lk: Look) {
             let repos = if s.git_queue.is_empty() { "of ".clone() } else { "checking, of ".clone() }
             std.text.push_u64(mut repos, gits)
             repos.push(" repos")
-            stat_card(mut v, "s4", "Needs Attention", num_text(attention_count(s)), repos, lk)
-            v.on_click(Msg.GoProjects(3))
+            stat_card(mut v, "s4", "Needs Attention", num_text(attention_count(s)), repos, lk, .Some(Msg.GoProjects(3)))
         })
         v.row("mid", ui.Box { gap: 18.0, w: ui.Sizing.Fill }, |mut v| {
             v.col("yours", ui.Box { gap: 16.0, w: ui.Sizing.Fill }, |mut v| {
@@ -565,6 +618,11 @@ fn settings_page(mut v: ui.View<Msg>, s: State, lk: Look) {
                     }
                 })
             }
+        })
+        v.col("who", ui.Box { style: lk.panel, gap: 12.0 }, |mut v| {
+            v.text("t", "Your commits", lk.title)
+            v.text("d", "Git's user.email and user.name are counted. Add other emails you commit with, separated by commas, then Rescan.", lk.body)
+            v.field("emails", "name@example.com, other@example.com", s.store.emails.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.EmailsChanged(text))
         })
         v.col("store", ui.Box { style: lk.panel, gap: 12.0 }, |mut v| {
             v.text("t", "Saved data", lk.title)

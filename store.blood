@@ -48,6 +48,8 @@ pub struct StoreFile {
     pub kept: Vec<StoredFlags> = Vec.new(),
     /// The application "Open in editor" uses. "" means the first one found.
     pub editor: str = "",
+    /// More of your commit emails, comma separated.
+    pub emails: str = "",
 }
 
 pub fn StoreFile.empty() -> StoreFile {
@@ -181,6 +183,7 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         projects: projects,
         kept: kept,
         editor: prev.editor.clone(),
+        emails: prev.emails.clone(),
     }
 }
 

@@ -89,6 +89,55 @@ fn succeeded(o: std.sys.Output) -> bool {
     o.status is std.sys.Exit.Code { code: 0 }
 }
 
+/// Your author patterns, from git's settings for each repository.
+pub fn read_authors(paths: Vec<str>, extra: str) -> Vec<str> needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    for p in paths {
+        cmds.push(git_cmd(p, ["config", "user.email"]))
+        cmds.push(git_cmd(p, ["config", "user.name"]))
+    }
+    let emails: Vec<str> = Vec.new()
+    let names: Vec<str> = Vec.new()
+    let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
+    if got is .Some(results) {
+        for i in 0..paths.len() {
+            emails.push(results[2 * i].stdout.trim().clone())
+            names.push(results[2 * i + 1].stdout.trim().clone())
+        }
+    }
+    author_patterns(emails, names, extra)
+}
+
+/// Your commits of the last year on any branch of these repositories.
+pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Commit> needs { std.sys.Process } {
+    let out: Vec<Commit> = Vec.new()
+    // With no author to match, git would count everybody's commits.
+    if authors.is_empty() {
+        return out
+    }
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    for p in paths {
+        let cmd = git_cmd(p, ["log", "--branches", "--since=1.year", "--format=%H%x09%ct", "-i", "-F"])
+        for a in authors {
+            let flag = "--author=".clone()
+            flag.push(a)
+            std.sys.arg(mut cmd, flag)
+        }
+        cmds.push(move cmd)
+    }
+    let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
+    if got is .Some(results) {
+        for i in 0..paths.len() {
+            if succeeded(results[i]) {
+                for c in move parse_commits(results[i].stdout) {
+                    out.push(move c)
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Ask git about several repositories at once.
 pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()

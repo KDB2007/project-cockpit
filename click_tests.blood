@@ -1,0 +1,42 @@
+namespace cockpit
+
+/// The app's own drawing, with a handler that only remembers the last message.
+struct Clicked {
+    s: State,
+    last: Option<Msg> = .None,
+}
+
+fn clicked_draw(c: Clicked, mut v: ui.View<Msg>) {
+    draw(c.s, mut v)
+}
+
+fn clicked_on(mut c: Clicked, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    c.last = .Some(move msg)
+    cmds
+}
+
+/// What a click at a point of the 1360 x 860 home page sends.
+fn click_home(x: f32, y: f32) -> Option<Msg> {
+    let app = Clicked { s: state_with(five()) }
+    let w = ui.Scene.open<Msg>(4096, 1360.0, 860.0)
+    let sh = ui.FakeShell {}
+    w.prefer(.Instant)
+    let _ = w.step_with(app, mut sh, ui.OutlineText {}, clicked_draw)
+    w.input_with(mut app, .Move { x, y }, clicked_draw, clicked_on)
+    w.input_with(mut app, .Down { x, y }, clicked_draw, clicked_on)
+    w.input_with(mut app, .Up { x, y }, clicked_draw, clicked_on)
+    app.last.clone()
+}
+
+test "a click anywhere on a project card picks that project" {
+    // five() orders the home cards b (1), d (3), c (2), e (4).
+    assert click_home(230.0, 330.0) == .Some(Msg.PickProject(1))
+    assert click_home(400.0, 345.0) == .Some(Msg.PickProject(1))
+    assert click_home(330.0, 415.0) == .Some(Msg.PickProject(1))
+    assert click_home(800.0, 345.0) == .Some(Msg.PickProject(3))
+}
+
+test "a click anywhere on the attention card lists those projects" {
+    assert click_home(1090.0, 165.0) == .Some(Msg.GoProjects(3))
+    assert click_home(1190.0, 215.0) == .Some(Msg.GoProjects(3))
+}

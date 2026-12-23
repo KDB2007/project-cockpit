@@ -59,3 +59,46 @@ test "a scan keeps the chosen editor" {
     let next = prev.after_scan(ScanResult.new("/work"), "")
     assert next.editor == "Cursor"
 }
+
+test "author_patterns joins git's settings and the extra emails" {
+    let emails: Vec<str> = Vec.new()
+    emails.push("a@x.com")
+    emails.push("a@x.com")
+    emails.push("")
+    let names: Vec<str> = Vec.new()
+    names.push("Ann")
+    let got = author_patterns(emails, names, " b@y.com , ,c@z.com")
+    assert got.len() == 4
+    assert got[0] == "<a@x.com>"
+    assert got[1] == "Ann <"
+    assert got[2] == "<b@y.com>"
+    assert got[3] == "<c@z.com>"
+}
+
+test "parse_commits skips lines it cannot read" {
+    let got = parse_commits("abc\t100\njunk\ndef\tnot-a-time\n")
+    assert got.len() == 1
+    assert got[0].hash == "abc"
+    assert got[0].at == 100
+}
+
+test "commit_buckets counts only commits inside the range" {
+    let day: i64 = 86400
+    let commits: Vec<Commit> = Vec.new()
+    commits.push(Commit { hash: "a", at: 99 * day })
+    commits.push(Commit { hash: "b", at: 100 * day })
+    commits.push(Commit { hash: "c", at: 10 * day })
+    let got = commit_buckets(commits, 100 * DAY_NS, 8)
+    assert got[7] == 2
+    let total: u64 = 0
+    for n in got {
+        total = total + n
+    }
+    assert total == 2
+}
+
+test "a scan keeps the extra emails" {
+    let prev = StoreFile.empty()
+    prev.emails = "b@y.com".clone()
+    assert prev.after_scan(ScanResult.new("/work"), "").emails == "b@y.com"
+}
