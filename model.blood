@@ -27,6 +27,49 @@ pub fn Kind.label(k: Kind) -> str {
     }
 }
 
+/// The short name written to the store file for a kind.
+pub fn Kind.code(k: Kind) -> str {
+    match k {
+        .Git => "git",
+        .Node => "node",
+        .Rust => "rust",
+        .Go => "go",
+        .Python => "python",
+        .Blood => "blood",
+        .Swift => "swift",
+        .Deno => "deno",
+    }
+}
+
+/// The kind for a stored code, or None when this version does not know it.
+pub fn Kind.from_code(code: str) -> Option<Kind> {
+    if code == "git" {
+        return .Some(.Git)
+    }
+    if code == "node" {
+        return .Some(.Node)
+    }
+    if code == "rust" {
+        return .Some(.Rust)
+    }
+    if code == "go" {
+        return .Some(.Go)
+    }
+    if code == "python" {
+        return .Some(.Python)
+    }
+    if code == "blood" {
+        return .Some(.Blood)
+    }
+    if code == "swift" {
+        return .Some(.Swift)
+    }
+    if code == "deno" {
+        return .Some(.Deno)
+    }
+    .None
+}
+
 /// One run command found in a project config file.
 @derive(Eq)
 pub struct RunCmd {

@@ -1,0 +1,146 @@
+namespace cockpit
+
+/// Format version of the store file. Bump it when the shape changes.
+pub const STORE_VERSION: u64 = 1
+
+/// One run command as written to the store file.
+@derive(std.Json, Eq)
+pub struct StoredCmd {
+    pub label: str,
+    pub cmd: str,
+    pub source: str,
+}
+
+/// One project as written to the store file, with the data the user sets.
+@derive(std.Json, Eq)
+pub struct StoredProject {
+    pub path: str,
+    pub name: str,
+    /// Short kind codes, e.g. ["git", "node"].
+    pub kinds: Vec<str>,
+    pub modified_ns: i64 = 0,
+    pub git_branch: Option<str> = .None,
+    pub run_cmds: Vec<StoredCmd>,
+    pub pinned: bool = false,
+    pub notes: str = "",
+}
+
+/// The whole store file: settings and the last scan result.
+@derive(std.Json, Eq)
+pub struct StoreFile {
+    pub version: u64,
+    pub root: str,
+    pub depth: u64,
+    pub last_scan_at: str,
+    pub projects: Vec<StoredProject>,
+}
+
+pub fn StoreFile.empty() -> StoreFile {
+    StoreFile {
+        version: STORE_VERSION,
+        root: "".clone(),
+        depth: DEFAULT_DEPTH,
+        last_scan_at: "".clone(),
+        projects: Vec.new(),
+    }
+}
+
+pub fn StoredProject.from_project(move p: Project, pinned: bool, move notes: str) -> StoredProject {
+    let kinds: Vec<str> = Vec.new()
+    for k in p.kinds {
+        kinds.push(k.code().clone())
+    }
+    let cmds: Vec<StoredCmd> = Vec.new()
+    for c in move p.run_cmds {
+        cmds.push(StoredCmd { label: c.label, cmd: c.cmd, source: c.source })
+    }
+    StoredProject {
+        path: p.path,
+        name: p.name,
+        kinds: kinds,
+        modified_ns: p.modified_ns,
+        git_branch: p.git_branch,
+        run_cmds: cmds,
+        pinned: pinned,
+        notes: notes,
+    }
+}
+
+/// Turn a stored record back into a project for the window.
+pub fn StoredProject.to_project(r: StoredProject) -> Project {
+    let kinds: Vec<Kind> = Vec.new()
+    for c in r.kinds {
+        if Kind.from_code(c) is .Some(k) {
+            kinds.push(k)
+        }
+    }
+    let cmds: Vec<RunCmd> = Vec.new()
+    let stored = r.run_cmds.clone()
+    for c in move stored {
+        cmds.push(RunCmd { label: c.label, cmd: c.cmd, source: c.source })
+    }
+    Project {
+        path: r.path.clone(),
+        name: r.name.clone(),
+        kinds: kinds,
+        modified_ns: r.modified_ns,
+        git_branch: r.git_branch.clone(),
+        run_cmds: cmds,
+    }
+}
+
+/// The pin and notes already stored for a path, or false and "" for a new one.
+pub fn StoreFile.flags_for(s: StoreFile, path: str) -> (bool, str) {
+    for r in s.projects {
+        if r.path == path {
+            return (r.pinned, r.notes.clone())
+        }
+    }
+    (false, "".clone())
+}
+
+/// The store after a scan. Pins and notes stay with their paths, and projects
+/// that vanished from disk are gone from the list.
+pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFile {
+    let root = r.root.clone()
+    let projects: Vec<StoredProject> = Vec.new()
+    let scanned = r.projects.clone()
+    for p in move scanned {
+        let (pinned, notes) = prev.flags_for(p.path)
+        projects.push(StoredProject.from_project(move p, pinned, move notes))
+    }
+    StoreFile {
+        version: STORE_VERSION,
+        root: root,
+        depth: prev.depth,
+        last_scan_at: at.clone(),
+        projects: projects,
+    }
+}
+
+/// Read the store file. A missing or broken file gives an empty store.
+pub fn load(path: str) -> StoreFile needs { std.sys.Fs } {
+    let text = try { Option.Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
+    let .Some(json) = text else { return StoreFile.empty() }
+    try { std.json.decode<StoreFile>(json)? } catch { _ => StoreFile.empty() }
+}
+
+/// Write the store file, so a half-written file never replaces a good one.
+pub fn save(path: str, s: StoreFile) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { Option.Some(std.path.parent(path)?) } catch { _ => .None }
+    if parent is .Some(dir) {
+        std.sys.Fs.make_dir_all(dir)?
+    }
+    let tmp = path.clone()
+    tmp.push(".tmp")
+    std.sys.write_text(tmp, std.json.encode(s))?
+    std.sys.Fs.rename(tmp, path)?
+}
+
+/// Where the store lives: ~/Library/Application Support/ProjectCockpit/cockpit.json
+pub fn default_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? "".clone()
+    let out = home
+    out.push("/Library/Application Support/ProjectCockpit/cockpit.json")
+    out
+}

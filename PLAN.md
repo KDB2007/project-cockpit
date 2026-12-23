@@ -275,7 +275,7 @@ After v1 works, write the real numbers in this folder:
 
 - Time to first window open.
 - Scan time for the Programming folder (N projects).
-- DB size.
+- Store file size.
 - Binary size.
 - `blood check` time after a one-line edit.
 - `blood test` time.
@@ -289,5 +289,7 @@ This gives a fair answer to "how good is Blood for a small desktop tool" from a 
 ## 12. Current state
 
 - Blood 0.0.19 is installed at `~/.blood/bin/blood`.
-- The starter Blood package (`package.blood`, `main.blood`, `AGENTS.md`, `.gitignore`, `.gitattributes`) is in this folder. It has only the default `greet` sample code.
-- No feature code has been written yet. The build starts at M0.
+- M0 done: manifest, deps, window skeleton.
+- M1 done: `model.blood` and `scan.blood`, with `scan_tests.blood` on MemFs.
+- M2 done: `store.blood` (one JSON file, save/load, pins and notes kept across rescans) with `store_tests.blood`.
+- Next: M3, the list screen.

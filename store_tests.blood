@@ -1,0 +1,165 @@
+namespace cockpit
+
+fn sample_store() -> StoreFile {
+    let cmds: Vec<StoredCmd> = Vec.new()
+    cmds.push(StoredCmd { label: "dev", cmd: "npm run dev", source: "package.json" })
+    let kinds: Vec<str> = Vec.new()
+    kinds.push("git")
+    kinds.push("node")
+    let projects: Vec<StoredProject> = Vec.new()
+    projects.push(StoredProject {
+        path: "/work/TACT Platform",
+        name: "TACT Platform",
+        kinds: kinds,
+        modified_ns: 1766000000000000000,
+        git_branch: .Some("main".clone()),
+        run_cmds: cmds,
+        pinned: true,
+        notes: "client work",
+    })
+    StoreFile {
+        version: STORE_VERSION,
+        root: "/work",
+        depth: 3,
+        last_scan_at: "2026-12-23T10:00:00Z",
+        projects: projects,
+    }
+}
+
+fn sample_scan() -> ScanResult {
+    let projects: Vec<Project> = Vec.new()
+    let cmds: Vec<RunCmd> = Vec.new()
+    cmds.push(RunCmd.new("run", "cargo run", "Cargo.toml"))
+    let kinds: Vec<Kind> = Vec.new()
+    kinds.push(Kind.Rust)
+    projects.push(Project {
+        path: "/work/stockfish",
+        name: "stockfish",
+        kinds: kinds,
+        modified_ns: 0,
+        git_branch: .None,
+        run_cmds: cmds,
+    })
+    ScanResult { root: "/work", projects: projects, skipped: 1, truncated: false }
+}
+
+test "save and load round trip" {
+    provide { std.sys.MemFs } {
+        save("/data/cockpit.json", sample_store())?
+        assert std.sys.Fs.exists("/data/cockpit.json")?
+        assert !std.sys.Fs.exists("/data/cockpit.json.tmp")?
+
+        let got = load("/data/cockpit.json")
+        assert got == sample_store()
+        assert got.root == "/work"
+        assert got.projects.len() == 1
+        assert got.projects[0].kinds[1] == "node"
+        assert got.projects[0].git_branch == .Some("main".clone())
+        assert got.projects[0].run_cmds[0].cmd == "npm run dev"
+        assert got.projects[0].pinned
+        assert got.projects[0].notes == "client work"
+    }
+}
+
+test "load gives an empty store for a missing file" {
+    provide { std.sys.MemFs } {
+        let got = load("/data/cockpit.json")
+        assert got.version == STORE_VERSION
+        assert got.depth == DEFAULT_DEPTH
+        assert got.projects.is_empty()
+    }
+}
+
+test "load gives an empty store for a broken file" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.write_text("/data/cockpit.json", "{ not json")?
+        assert load("/data/cockpit.json").projects.is_empty()
+    }
+}
+
+test "load gives an empty store for the wrong shape" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.write_text("/data/cockpit.json", "{\"hello\":1}")?
+        assert load("/data/cockpit.json").projects.is_empty()
+    }
+}
+
+test "after_scan keeps pins and notes" {
+    provide { std.sys.MemFs } {
+        let merged = sample_store().after_scan(sample_scan(), "2026-12-23T11:00:00Z")
+        assert merged.root == "/work"
+        assert merged.last_scan_at == "2026-12-23T11:00:00Z"
+        assert merged.projects.len() == 1
+        assert merged.projects[0].name == "stockfish"
+        assert !merged.projects[0].pinned
+        assert merged.projects[0].notes == ""
+        assert merged.projects[0].kinds[0] == "rust"
+    }
+}
+
+test "after_scan keeps the flags of a path that stays" {
+    provide { std.sys.MemFs } {
+        save("/data/cockpit.json", sample_store())?
+        let prev = load("/data/cockpit.json")
+
+        let projects: Vec<Project> = Vec.new()
+        let kinds: Vec<Kind> = Vec.new()
+        kinds.push(Kind.Node)
+        projects.push(Project {
+            path: "/work/TACT Platform",
+            name: "TACT Platform",
+            kinds: kinds,
+            modified_ns: 0,
+            git_branch: .None,
+            run_cmds: Vec.new(),
+        })
+        let scan_result = ScanResult { root: "/work", projects: projects, skipped: 0, truncated: false }
+
+        let merged = prev.after_scan(scan_result, "2026-12-23T12:00:00Z")
+        assert merged.projects.len() == 1
+        assert merged.projects[0].pinned
+        assert merged.projects[0].notes == "client work"
+        assert merged.projects[0].kinds.len() == 1
+    }
+}
+
+test "to_project turns stored codes back into kinds" {
+    provide { std.sys.MemFs } {
+        let rec = sample_store().projects[0]
+        let p = rec.to_project()
+        assert p.name == "TACT Platform"
+        assert p.has_kind(Kind.Git)
+        assert p.has_kind(Kind.Node)
+        assert p.kind_text() == "Git repo, Node / Web"
+        assert p.run_cmds.len() == 1
+        assert p.run_cmds[0].label == "dev"
+    }
+}
+
+test "unknown kind codes are dropped" {
+    provide { std.sys.MemFs } {
+        let kinds: Vec<str> = Vec.new()
+        kinds.push("git")
+        kinds.push("cobol")
+        let rec = StoredProject {
+            path: "/work/x",
+            name: "x",
+            kinds: kinds,
+            modified_ns: 0,
+            git_branch: .None,
+            run_cmds: Vec.new(),
+            pinned: false,
+            notes: "".clone(),
+        }
+        let p = rec.to_project()
+        assert p.kinds.len() == 1
+        assert p.has_kind(Kind.Git)
+    }
+}
+
+test "kind codes round trip" {
+    assert Kind.from_code(Kind.Git.code()) == .Some(Kind.Git)
+    assert Kind.from_code("cobol").is_none()
+}
