@@ -20,3 +20,19 @@ pub fn open_in_finder(path: str) -> bool needs { std.sys.Process } {
 pub fn open_in_terminal(path: str) -> bool needs { std.sys.Process } {
     run_open(path, "Terminal".clone())
 }
+
+/// Ask the user for a folder. None when they cancel.
+pub fn choose_root(start: str) -> Option<str> needs { ui.desktop.Host } {
+    let opts = ui.desktop.OpenFileOptions {
+        title: .Some("Choose the folder to scan".clone()),
+        prompt: .Some("Choose".clone()),
+        directory: .Some(start.clone()),
+        can_choose_files: false,
+        can_choose_directories: true,
+    }
+    let got: Option<Vec<str>> = try { ui.desktop.open_files(opts)? } catch { _ => Option.None }
+    match got {
+        .Some(paths) => if paths.is_empty() { .None } else { .Some(paths[0].clone()) },
+        .None => .None,
+    }
+}

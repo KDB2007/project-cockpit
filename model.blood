@@ -94,6 +94,8 @@ pub struct Project {
     pub modified_at: str = "",
     pub git_branch: Option<str> = .None,
     pub run_cmds: Vec<RunCmd>,
+    pub pinned: bool = false,
+    pub notes: str = "",
 }
 
 pub fn Project.has_kind(p: Project, k: Kind) -> bool {

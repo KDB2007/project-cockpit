@@ -135,6 +135,8 @@ test "to_project turns stored codes back into kinds" {
         assert p.kind_text() == "Git repo, Node / Web"
         assert p.run_cmds.len() == 1
         assert p.run_cmds[0].label == "dev"
+        assert p.pinned
+        assert p.notes == "client work"
     }
 }
 

@@ -4,14 +4,19 @@ namespace cockpit
 pub enum Msg {
     FilterChanged(str),
     Select(u64),
+    Up,
+    Down,
     Rescan,
+    ChooseRoot,
+    TogglePin,
+    NotesChanged(str),
     OpenFinder,
     OpenTerminal,
 }
 
 /// Everything the window draws.
 pub struct State {
-    /// The saved data, written back after each scan.
+    /// The saved data, written back after each scan or edit.
     pub store: StoreFile,
     /// Where the store file lives.
     pub path: str,
@@ -67,6 +72,25 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs } {
     s
 }
 
+/// Rebuild the shown projects from the saved records.
+fn State.reload(mut s: State) {
+    let fresh: Vec<Project> = Vec.new()
+    let saved = s.store.projects.clone()
+    for r in move saved {
+        fresh.push(r.to_project())
+    }
+    s.projects = fresh
+    s.selected = clamp_selected(s.projects.len(), s.selected)
+}
+
+/// Write the store file. A failure shows in the status line.
+fn State.save_quiet(mut s: State) -> () needs { std.sys.Fs } {
+    let ok = try { Option.Some(save(s.path, s.store.clone())?) } catch { _ => .None }
+    if ok.is_none() {
+        s.status = "Could not save the store file.".clone()
+    }
+}
+
 /// Scan the root again, keep the list in step, and save the result.
 pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
     s.status = "Scanning...".clone()
@@ -79,18 +103,9 @@ pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
     let at = "".clone()
     let store = s.store.clone().after_scan(scanned, at)
     s.store = store
-    let fresh: Vec<Project> = Vec.new()
-    let saved = s.store.projects.clone()
-    for r in move saved {
-        fresh.push(r.to_project())
-    }
-    s.projects = fresh
+    s.reload()
     s.status = count_line(s.projects.len(), s.store.skipped)
-    s.selected = clamp_selected(s.projects.len(), s.selected)
-    let saved_ok = try { Option.Some(save(s.path, s.store.clone())?) } catch { _ => .None }
-    if saved_ok.is_none() {
-        s.status = "Scanned, but the save failed.".clone()
-    }
+    s.save_quiet()
 }
 
 /// Path of the selected project, when there is one.
@@ -118,6 +133,9 @@ fn row_text(p: Project, selected: bool) -> str {
         parts.push("▸ ".clone())
     } else {
         parts.push("   ".clone())
+    }
+    if p.pinned {
+        parts.push("★ ".clone())
     }
     parts.push(p.name.clone())
     let kinds = p.kind_text()
@@ -149,10 +167,15 @@ fn cmd_text(c: RunCmd) -> str {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let title = v.style(ui.Style { color: .Some(ui.Theme.dark().text) })
+    let big = v.style(ui.Style {
+        color: .Some(ui.Theme.dark().text),
+        font: ui.Font.sized(20.0, ui.FACE_BOLD),
+    })
     let idxs = visible(s.projects, s.filter)
     v.col("root", ui.Box { gap: 10.0, pad: ui.Insets.all(16.0) }, |mut v| {
         v.row("head", ui.Box { gap: 8.0 }, |mut v| {
             v.text("root", s.root.clone(), title)
+            v.button("choose", "Choose root", Msg.ChooseRoot)
             v.button("rescan", "Rescan", Msg.Rescan)
         })
         v.field("filter", "Filter", s.filter.clone(), ui.FieldSpec {}, |move text| Msg.FilterChanged(text))
@@ -172,7 +195,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("detail", ui.Box { gap: 6.0, h: ui.Sizing.Fill }, |mut v| {
                 if s.selected < idxs.len() {
                     let p = s.projects[idxs[s.selected]]
-                    v.text("d_name", p.name.clone(), title)
+                    v.text("d_name", p.name.clone(), big)
                     v.text("d_path", p.path.clone(), ui.StyleId.none())
                     v.text("d_kinds", p.kind_text(), ui.StyleId.none())
                     let branch = p.git_branch.clone()
@@ -196,7 +219,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     v.row("d_actions", ui.Box { gap: 8.0 }, |mut v| {
                         v.button("finder", "Finder", Msg.OpenFinder)
                         v.button("terminal", "Terminal", Msg.OpenTerminal)
+                        if p.pinned {
+                            v.button("pin", "Unpin", Msg.TogglePin)
+                        } else {
+                            v.button("pin", "Pin", Msg.TogglePin)
+                        }
                     })
+                    v.field("notes", "Notes", p.notes.clone(), ui.FieldSpec {}, |move text| Msg.NotesChanged(text))
                 } else {
                     v.text("d_none", "Select a project.", ui.StyleId.none())
                 }
@@ -204,16 +233,55 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         })
         v.text("status", s.status.clone(), ui.StyleId.none())
     })
+    v.key(ui.KeyIn.Up, ui.Mods {}, Msg.Up)
+    v.key(ui.KeyIn.Down, ui.Mods {}, Msg.Down)
+    v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenTerminal)
 }
 
-pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Process } {
+pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Process, ui.desktop.Host } {
     match move msg {
         Msg.FilterChanged(text) => {
             s.filter = text
             s.selected = clamp_selected(visible(s.projects, s.filter).len(), s.selected)
         }
         Msg.Select(i) => s.selected = i,
+        Msg.Up => {
+            if s.selected > 0 {
+                s.selected = s.selected - 1
+            }
+        }
+        Msg.Down => {
+            let n = visible(s.projects, s.filter).len()
+            if s.selected + 1 < n {
+                s.selected = s.selected + 1
+            }
+        }
         Msg.Rescan => s.rescan(),
+        Msg.ChooseRoot => {
+            let picked = choose_root(s.root.clone())
+            if picked is .Some(path) {
+                s.root = path
+                s.store.root = s.root.clone()
+                s.rescan()
+            }
+        }
+        Msg.TogglePin => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                let (pinned, _notes) = s.store.flags_for(path)
+                s.store.set_pin(path, !pinned)
+                s.reload()
+                s.save_quiet()
+            }
+        }
+        Msg.NotesChanged(text) => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                s.store.set_notes(path, text)
+                s.reload()
+                s.save_quiet()
+            }
+        }
         Msg.OpenFinder => {
             let got = s.current_path()
             if got is .Some(path) {

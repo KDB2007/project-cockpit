@@ -92,6 +92,26 @@ pub fn StoredProject.to_project(r: StoredProject) -> Project {
         modified_at: r.modified_at.clone(),
         git_branch: r.git_branch.clone(),
         run_cmds: cmds,
+        pinned: r.pinned,
+        notes: r.notes.clone(),
+    }
+}
+
+/// Set the pin flag of one stored project.
+pub fn StoreFile.set_pin(mut s: StoreFile, path: str, pinned: bool) {
+    for r in mut s.projects {
+        if r.path == path {
+            r.pinned = pinned
+        }
+    }
+}
+
+/// Set the notes of one stored project.
+pub fn StoreFile.set_notes(mut s: StoreFile, path: str, notes: str) {
+    for r in mut s.projects {
+        if r.path == path {
+            r.notes = notes.clone()
+        }
     }
 }
 
