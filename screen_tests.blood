@@ -66,7 +66,8 @@ test "row_label shows the name, kinds and pin" {
 
 test "empty_text tells the two empty cases apart" {
     assert empty_text(0) == "No projects found in this folder."
-    assert empty_text(4) == "No projects match this filter."
+    assert empty_text(4) == "No projects match this search."
+    assert empty_text(4, 1) == "No pinned projects yet. Select one and press Pin."
 }
 
 test "count_line shows projects and skips" {
