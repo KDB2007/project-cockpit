@@ -23,10 +23,11 @@ pub fn open_in_terminal(path: str) -> bool needs { std.sys.Process } {
 
 /// Ask the user for a folder. None when they cancel.
 pub fn choose_root(start: str) -> Option<str> needs { ui.desktop.Host } {
+    let from: Option<str> = if start.is_empty() { Option.None } else { Option.Some(start.clone()) }
     let opts = ui.desktop.OpenFileOptions {
         title: .Some("Choose the folder to scan".clone()),
         prompt: .Some("Choose".clone()),
-        directory: .Some(start.clone()),
+        directory: from,
         can_choose_files: false,
         can_choose_directories: true,
     }

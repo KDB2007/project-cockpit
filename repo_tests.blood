@@ -1,0 +1,50 @@
+namespace cockpit
+
+test "parse_files names each state" {
+    let got = parse_files(" M app.blood\n?? new.txt\nD  gone.txt\nUU both.txt\nR  a -> b\n")
+    assert got.len() == 5
+    assert got[0].state == "changed" && got[0].path == "app.blood"
+    assert got[1].state == "new"
+    assert got[2].state == "deleted"
+    assert got[3].state == "conflict"
+    assert got[4].state == "renamed"
+}
+
+test "parse_log reads hash, age and subject" {
+    let got = parse_log("abc1234\t2 days ago\tFix it\nbad line\n")
+    assert got.len() == 1
+    assert got[0].when == "2 days ago"
+    assert got[0].subject == "Fix it"
+}
+
+test "web_url turns remotes into pages and drops secrets" {
+    let want: Option<str> = .Some("https://github.com/me/app".clone())
+    assert web_url("git@github.com:me/app.git\n") == want
+    assert web_url("https://github.com/me/app.git") == want
+    assert web_url("https://me:token@github.com/me/app") == want
+    assert web_url("ssh://git@github.com:22/me/app.git") == want
+    assert web_url("/Users/me/bare.git").is_none()
+    assert web_url("").is_none()
+}
+
+test "advice explains a split history" {
+    let g = parse_status("/work/a", "# branch.upstream origin/main\n# branch.ab +12 -16\n")
+    assert diverged(g)
+    assert advice(g).contains("Merge or rebase")
+}
+
+test "a scan offers build and test beside run" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/work/s")?
+        std.sys.write_text("/work/s/Package.swift", "// swift")?
+        let got = scan("/work")?
+        let cmds = got.projects[0].run_cmds.clone()
+        assert cmds.len() == 3
+        assert cmds[1].cmd == "swift build"
+        assert cmds[2].cmd == "swift test"
+        assert main_command(cmds) == .Some(0u64)
+        for c in cmds {
+            assert safe_command(c.cmd)
+        }
+    }
+}

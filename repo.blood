@@ -1,0 +1,203 @@
+namespace cockpit
+
+/// How many changed files and commits the panel reads.
+const FILES_SHOWN: u64 = 20
+const COMMITS_SHOWN: u64 = 5
+
+/// One commit line in the panel.
+@derive(Eq)
+pub struct LogLine {
+    pub hash: str,
+    pub when: str,
+    pub subject: str,
+}
+
+/// One changed file: git's one or two letter state and the path.
+@derive(Eq)
+pub struct FileLine {
+    pub state: str,
+    pub path: str,
+}
+
+/// What the panel shows about the selected project.
+@derive(Eq)
+pub struct RepoDetail {
+    pub path: str,
+    pub info: GitInfo,
+    pub files: Vec<FileLine>,
+    /// All changed files, including those not listed.
+    pub file_count: u64 = 0,
+    pub commits: Vec<LogLine>,
+    /// How many of the newest commits are not pushed.
+    pub unpushed: Vec<str>,
+    /// Commits on the remote branch that are not here.
+    pub incoming: Vec<LogLine>,
+    /// The web page of `origin`, or "" when there is none.
+    pub web: str = "",
+}
+
+/// Words for the two status letters of `git status --porcelain`.
+fn state_word(xy: str) -> str {
+    if xy == "??" {
+        return "new".clone()
+    }
+    if xy == "DD" || xy == "AA" || xy.contains("U") {
+        return "conflict".clone()
+    }
+    if xy.contains("D") {
+        return "deleted".clone()
+    }
+    if xy.contains("R") {
+        return "renamed".clone()
+    }
+    if xy.contains("A") {
+        return "added".clone()
+    }
+    "changed".clone()
+}
+
+/// Read `git status --porcelain`: two letters, a space, the path.
+pub fn parse_files(text: str) -> Vec<FileLine> {
+    let out: Vec<FileLine> = Vec.new()
+    for line in text.lines() {
+        if line.len() > 3 {
+            out.push(FileLine { state: state_word(line[0..2].clone()), path: line[3..].clone() })
+        }
+    }
+    out
+}
+
+/// Read `git log --format=%h%x09%cr%x09%s`.
+pub fn parse_log(text: str) -> Vec<LogLine> {
+    let out: Vec<LogLine> = Vec.new()
+    for line in text.lines() {
+        let cols = line.split("\t")
+        if cols.len() >= 3 {
+            out.push(LogLine { hash: cols[0].clone(), when: cols[1].clone(), subject: cols[2].clone() })
+        }
+    }
+    out
+}
+
+/// The first index of `needle` in `text`, if any.
+fn index_of(text: str, needle: str) -> Option<u64> {
+    try { Option.Some(text.find(needle)?) } catch { _ => Option.None }
+}
+
+/// The https page for a remote address, or None when it is not one this can
+/// open. Any user name or token in the address is dropped.
+pub fn web_url(remote: str) -> Option<str> {
+    let t = remote.trim()
+    let rest = "".clone()
+    if t.starts_with("https://") {
+        rest = t[8..].clone()
+    } else if t.starts_with("ssh://") {
+        rest = t[6..].clone()
+    } else if t.starts_with("git@") {
+        // git@host:owner/repo
+        if index_of(t, ":") is .Some(at) {
+            rest = t[0..at].clone()
+            rest.push("/")
+            rest.push(t[at + 1..])
+        }
+    }
+    let slash = index_of(rest, "/")
+    let .Some(end) = slash else { return .None }
+    let host = rest[0..end].clone()
+    if index_of(host, "@") is .Some(at) {
+        host = host[at + 1..].clone()
+    }
+    // An ssh port means nothing to a web page.
+    if t.starts_with("ssh://") {
+        if index_of(host, ":") is .Some(at) {
+            host = host[0..at].clone()
+        }
+    }
+    let tail = rest[end..].clone()
+    if tail.ends_with(".git") {
+        tail = tail[0..tail.len() - 4].clone()
+    }
+    if host.is_empty() || tail.len() < 2 {
+        return .None
+    }
+    let url = "https://".clone()
+    url.push(host)
+    url.push(tail)
+    .Some(url)
+}
+
+/// True when both sides have commits the other lacks.
+pub fn diverged(g: GitInfo) -> bool {
+    g.ahead > 0 && g.behind > 0
+}
+
+/// One plain sentence on what to do next.
+pub fn advice(g: GitInfo) -> str {
+    if !g.upstream {
+        return "This branch tracks no remote, so there is nothing to pull or push.".clone()
+    }
+    if diverged(g) {
+        return "This branch and the remote have both moved on. Merge or rebase in Terminal.".clone()
+    }
+    if g.behind > 0 {
+        return "The remote has newer commits. Pull to get them.".clone()
+    }
+    if g.ahead > 0 {
+        return "You have commits that are only on this Mac.".clone()
+    }
+    "Up to date with the last fetch.".clone()
+}
+
+/// Read one repository for the panel. Nothing is changed.
+pub fn read_repo(path: str) -> RepoDetail needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(git_cmd(path, ["status", "--porcelain"]))
+    cmds.push(git_cmd(path, ["log", "-5", "--format=%h%x09%cr%x09%s"]))
+    cmds.push(git_cmd(path, ["log", "-200", "--format=%h", "@{u}..HEAD"]))
+    cmds.push(git_cmd(path, ["log", "-5", "--format=%h%x09%cr%x09%s", "HEAD..@{u}"]))
+    cmds.push(git_cmd(path, ["remote", "get-url", "origin"]))
+    let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
+    let summaries = read_git(one(path))
+    let detail = RepoDetail {
+        path: path.clone(),
+        info: summaries[0].clone(),
+        files: Vec.new(),
+        commits: Vec.new(),
+        unpushed: Vec.new(),
+        incoming: Vec.new(),
+    }
+    if got is .Some(results) {
+        if succeeded(results[0]) {
+            let all = parse_files(results[0].stdout)
+            detail.file_count = all.len()
+            for f in all {
+                if detail.files.len() < FILES_SHOWN {
+                    detail.files.push(f.clone())
+                }
+            }
+        }
+        if succeeded(results[1]) {
+            detail.commits = parse_log(results[1].stdout)
+        }
+        if succeeded(results[2]) {
+            for hash in results[2].stdout.lines() {
+                detail.unpushed.push(hash.clone())
+            }
+        }
+        if succeeded(results[3]) {
+            detail.incoming = parse_log(results[3].stdout)
+        }
+        if succeeded(results[4]) {
+            if web_url(results[4].stdout) is .Some(url) {
+                detail.web = url
+            }
+        }
+    }
+    detail
+}
+
+fn one(path: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push(path.clone())
+    out
+}

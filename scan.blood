@@ -203,16 +203,22 @@ fn detect(dir: str, files: Vec<str>, dirs: Vec<str>) -> Option<Detected> needs {
     if files.contains("Cargo.toml") {
         d.kinds.push(.Rust)
         d.run_cmds.push(RunCmd.new("run", "cargo run", "Cargo.toml"))
+        d.run_cmds.push(RunCmd.new("build", "cargo build", "Cargo.toml"))
+        d.run_cmds.push(RunCmd.new("test", "cargo test", "Cargo.toml"))
     }
 
     if files.contains("go.mod") {
         d.kinds.push(.Go)
         d.run_cmds.push(RunCmd.new("run", "go run .", "go.mod"))
+        d.run_cmds.push(RunCmd.new("build", "go build ./...", "go.mod"))
+        d.run_cmds.push(RunCmd.new("test", "go test ./...", "go.mod"))
     }
 
     if files.contains("package.blood") {
         d.kinds.push(.Blood)
         d.run_cmds.push(RunCmd.new("run", "blood run", "package.blood"))
+        d.run_cmds.push(RunCmd.new("check", "blood check", "package.blood"))
+        d.run_cmds.push(RunCmd.new("test", "blood test", "package.blood"))
     }
 
     if files.contains("pyproject.toml") || files.contains("requirements.txt") || files.contains("setup.py") {
@@ -231,6 +237,8 @@ fn detect(dir: str, files: Vec<str>, dirs: Vec<str>) -> Option<Detected> needs {
     if files.contains("Package.swift") {
         swift = true
         d.run_cmds.push(RunCmd.new("run", "swift run", "Package.swift"))
+        d.run_cmds.push(RunCmd.new("build", "swift build", "Package.swift"))
+        d.run_cmds.push(RunCmd.new("test", "swift test", "Package.swift"))
     }
     if swift {
         d.kinds.push(.Swift)

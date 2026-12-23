@@ -96,6 +96,26 @@ pub fn run_in_terminal(path: str, command: str) -> bool needs { std.sys.Process 
     try { std.sys.Process.run(cmd)?; true } catch { _ => false }
 }
 
+/// Put text on the clipboard. The text is an argument, never part of a script.
+pub fn copy_text(text: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("osascript")
+    for part in ["-e", "on run argv", "-e", "set the clipboard to item 1 of argv", "-e", "end run"] {
+        std.sys.arg(mut cmd, part)
+    }
+    std.sys.arg(mut cmd, text)
+    try { std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
+/// Open a web page. Only https addresses are accepted.
+pub fn open_url(url: str) -> bool needs { std.sys.Process } {
+    if !url.starts_with("https://") {
+        return false
+    }
+    let cmd = std.sys.command("open")
+    std.sys.arg(mut cmd, url)
+    try { std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
 /// Open the folder in an editor.
 pub fn open_in_editor(path: str, editor: str) -> bool needs { std.sys.Process } {
     run_open(path, editor.clone())

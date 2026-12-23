@@ -29,14 +29,14 @@ fn click_home(x: f32, y: f32) -> Option<Msg> {
 }
 
 test "a click anywhere on a project card picks that project" {
-    // five() orders the home cards b (1), d (3), c (2), e (4).
-    assert click_home(230.0, 455.0) == .Some(Msg.PickProject(1))
-    assert click_home(400.0, 470.0) == .Some(Msg.PickProject(1))
-    assert click_home(330.0, 540.0) == .Some(Msg.PickProject(1))
-    assert click_home(800.0, 470.0) == .Some(Msg.PickProject(3))
+    // five() orders the home cards b (1), d (3), c (2), e (4), one to a row.
+    assert click_home(215.0, 390.0) == .Some(Msg.PickProject(1))
+    assert click_home(540.0, 420.0) == .Some(Msg.PickProject(1))
+    assert click_home(380.0, 458.0) == .Some(Msg.PickProject(1))
+    assert click_home(380.0, 520.0) == .Some(Msg.PickProject(3))
 }
 
-test "a click anywhere on the attention card lists those projects" {
-    assert click_home(1090.0, 165.0) == .Some(Msg.GoProjects(3))
-    assert click_home(1190.0, 215.0) == .Some(Msg.GoProjects(3))
+test "a click anywhere on the unsaved work figure lists those projects" {
+    assert click_home(880.0, 100.0) == .Some(Msg.GoProjects(3))
+    assert click_home(1060.0, 155.0) == .Some(Msg.GoProjects(3))
 }

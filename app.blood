@@ -33,6 +33,15 @@ pub enum Msg {
     GitStep,
     /// Open this project in the editor and run its main command.
     Resume(u64),
+    /// Show the panel's Overview, Git or Run tab.
+    SetTab(u8),
+    GitFetch,
+    GitPull,
+    /// Asks on the first press and pushes on the second.
+    GitPush,
+    GitRefresh,
+    OpenRemote,
+    CopyPath,
 }
 
 /// Everything the window draws.
@@ -71,6 +80,11 @@ pub struct State {
     pub git_queue: Vec<str> = Vec.new(),
     /// Editors installed on this Mac.
     pub editors: Vec<str> = Vec.new(),
+    /// The panel's tab: 0 overview, 1 git, 2 run.
+    pub tab: u8 = 0,
+    /// Git details of the project in the panel.
+    pub repo: Option<RepoDetail> = .None,
+    pub confirm_push: bool = false,
     /// The patterns that pick your commits out of a log.
     pub authors: Vec<str> = Vec.new(),
     /// Your commits of the last year, each counted once.
@@ -97,13 +111,6 @@ fn count_line(n: u64, skipped: u64) -> str {
 fn num_text(n: u64) -> str {
     let s = "".clone()
     std.text.push_u64(mut s, n)
-    s
-}
-
-fn default_root() -> str needs { std.sys.Env } {
-    let home = std.sys.Env.var("HOME") ?? "".clone()
-    let s = home
-    s.push("/Downloads/Work/Programming")
     s
 }
 
@@ -325,6 +332,50 @@ fn last_worked(s: State) -> Option<u64> {
     best
 }
 
+/// Keep the panel's git details in step with what it shows.
+fn State.sync_repo(mut s: State) -> () needs { std.sys.Process } {
+    if !s.details {
+        s.repo = .None
+        s.tab = 0
+        return
+    }
+    let got = selected_project(s)
+    let .Some(i) = got else { return }
+    let path = s.projects[i].path.clone()
+    let same = if s.repo is .Some(r) { r.path == path } else { false }
+    if same {
+        return
+    }
+    s.repo = .None
+    s.tab = 0
+    s.confirm_push = false
+    if s.projects[i].has_kind(.Git) {
+        s.load_repo(path)
+    }
+}
+
+/// Read a repository again, for the panel and for its card.
+fn State.load_repo(mut s: State, path: str) -> () needs { std.sys.Process } {
+    let detail = read_repo(path)
+    for k in 0..s.git.len() {
+        if s.git[k].path == path {
+            s.git[k] = detail.info.clone()
+        }
+    }
+    s.repo = .Some(move detail)
+}
+
+/// Run a fixed git command in Terminal, where its output can be read.
+fn State.git_in_terminal(mut s: State, command: str) -> () needs { std.sys.Process } {
+    let got = s.current_path()
+    let .Some(path) = got else { return }
+    if run_in_terminal(path, command) {
+        s.status = line(line("Started in Terminal:", command), "· press Refresh when it finishes")
+    } else {
+        s.status = "Could not start it. Allow Cockpit to control Terminal in System Settings, Privacy, Automation.".clone()
+    }
+}
+
 /// Start a project's command in Terminal and say how it went.
 fn State.run_command(mut s: State, pidx: u64, i: u64) -> () needs { std.sys.Process } {
     if i >= s.projects[pidx].run_cmds.len() {
@@ -371,7 +422,8 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs, std.sys.
     for r in move saved {
         projects.push(r.to_project())
     }
-    let root = if store.root.is_empty() { default_root() } else { store.root.clone() }
+    // Empty until a folder is chosen, which the first screen asks for.
+    let root = store.root.clone()
     let s = State {
         store: store,
         path: path.clone(),
@@ -411,6 +463,9 @@ fn State.save_quiet(mut s: State) -> () needs { std.sys.Fs } {
 
 /// Scan the root again, keep the list in step, and save the result.
 pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
+    if s.root.is_empty() {
+        return
+    }
     s.status = "Scanning...".clone()
     let scanned = try { scan(s.root)? } catch {
         _ => {
@@ -517,6 +572,10 @@ fn count_notes(s: State) -> u64 {
 
 pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
     s.now_ns = std.time.wall_ns()
+    // Any other action withdraws a push that is waiting to be confirmed.
+    if !(msg is .GitPush) && !(msg is .GitStep) {
+        s.confirm_push = false
+    }
     match move msg {
         Msg.FilterChanged(text) => {
             s.filter = text
@@ -653,5 +712,42 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 }
             }
         }
+        Msg.SetTab(i) => s.tab = i,
+        Msg.GitFetch => s.git_in_terminal("git fetch"),
+        Msg.GitPull => s.git_in_terminal("git pull --ff-only"),
+        Msg.GitPush => {
+            if s.confirm_push {
+                s.confirm_push = false
+                s.git_in_terminal("git push")
+            } else {
+                s.confirm_push = true
+            }
+        }
+        Msg.GitRefresh => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                s.load_repo(path)
+                s.status = "Read again.".clone()
+            }
+        }
+        Msg.OpenRemote => {
+            if s.repo is .Some(r) {
+                let url = r.web.clone()
+                if !open_url(url) {
+                    s.status = "Could not open the page.".clone()
+                }
+            }
+        }
+        Msg.CopyPath => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                if copy_text(path) {
+                    s.status = "Path copied.".clone()
+                } else {
+                    s.status = "Could not copy the path.".clone()
+                }
+            }
+        }
     }
+    s.sync_repo()
 }

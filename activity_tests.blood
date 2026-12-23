@@ -31,3 +31,13 @@ test "the resume card picks the project worked on last" {
     assert last_worked(state_with(five())) == .Some(1u64)
     assert last_worked(state_with(Vec.new())).is_none()
 }
+
+test "with no folder chosen, nothing is scanned" {
+    let s = state_with(Vec.new())
+    s.root = "".clone()
+    provide { std.sys.MemFs } {
+        s.rescan()
+    }
+    assert s.status == ""
+    assert s.projects.is_empty()
+}

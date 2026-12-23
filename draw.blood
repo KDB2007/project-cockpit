@@ -1,22 +1,20 @@
 namespace cockpit
 
 /// The interned styles of one frame.
+///
+/// Graphite surfaces and three text colours. Amber means unsaved work and
+/// nothing else; red is only for errors.
 @derive(Copy)
 struct Look {
     page: ui.StyleId,
     rail: ui.StyleId,
     card: ui.StyleId,
     card_on: ui.StyleId,
-    glow: ui.StyleId,
-    no_glow: ui.StyleId,
     panel: ui.StyleId,
     drawer: ui.StyleId,
     scrim: ui.StyleId,
     hair: ui.StyleId,
-    eyebrow: ui.StyleId,
     hero: ui.StyleId,
-    hero_dot: ui.StyleId,
-    lead: ui.StyleId,
     title: ui.StyleId,
     name: ui.StyleId,
     body: ui.StyleId,
@@ -24,19 +22,18 @@ struct Look {
     mono: ui.StyleId,
     meta: ui.StyleId,
     big: ui.StyleId,
+    big_warn: ui.StyleId,
     note: ui.StyleId,
-    on_text: ui.StyleId,
     warn: ui.StyleId,
+    error: ui.StyleId,
     pin: ui.StyleId,
-    chev: ui.StyleId,
-    badge: ui.StyleId,
-    badge_letter: ui.StyleId,
     dot_on: ui.StyleId,
     dot_off: ui.StyleId,
-    dot_red: ui.StyleId,
+    dot_warn: ui.StyleId,
+    bar_last: ui.StyleId,
+    bar: ui.StyleId,
     nav_on: ui.StyleId,
     nav_off: ui.StyleId,
-    nav_bar: ui.StyleId,
     chip_on: ui.StyleId,
     chip_off: ui.StyleId,
     btn: ui.StyleId,
@@ -49,141 +46,113 @@ struct Look {
     search: ui.StyleId,
 }
 
+const INK: u32 = 0xedededu32
+const INK_2: u32 = 0xa1a1a6u32
+const INK_3: u32 = 0x85858bu32
+const GROUND: u32 = 0x141415u32
+const RAIL: u32 = 0x0f0f10u32
+const CARD: u32 = 0x19191bu32
+const RAISED: u32 = 0x232325u32
+const AMBER: u32 = 0xd9a441u32
+
 fn text_style<Msg>(mut v: ui.View<Msg>, hex: u32, size: f32, face: u8) -> ui.StyleId {
     v.style(ui.Style { color: .Some(rgb(hex, 1.0)), font: ui.Font.sized(size, face) })
 }
 
-/// Black glass: a black surface with a thin rim that catches light from above.
-/// `wash` is the faint reflection under the top edge, tinted by the rim's colour.
-fn black_glass<Msg>(mut v: ui.View<Msg>, edge: ui.Color, wash: f32, pad: f32) -> ui.StyleId {
+fn surface<Msg>(mut v: ui.View<Msg>, hex: u32, line: f32, pad: f32) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(rgb(0x08080au32, 1.0)),
+        bg: .Some(rgb(hex, 1.0)),
         radius: 12.0,
         border_w: 1.0,
-        border: .Some(edge),
-        glass: ui.Glass.Surface,
-        glass_rim: .Some(ui.GlassRim { width: 1.0, glow: 0.0, sheen: 0.6, corner: 0.5, wash: wash }),
+        border: .Some(rgb(INK, line)),
         pad: ui.Insets.all(pad),
     })
 }
 
-fn button_style<Msg>(mut v: ui.View<Msg>, edge: ui.Color, radius: f32, face: u8) -> ui.StyleId {
+fn fill_style<Msg>(mut v: ui.View<Msg>, hex: u32, radius: f32) -> ui.StyleId {
+    v.style(ui.Style { bg: .Some(rgb(hex, 1.0)), radius: radius })
+}
+
+fn button_style<Msg>(mut v: ui.View<Msg>, hex: u32, hover: u32, text: u32, line: f32, face: u8) -> ui.StyleId {
     v.style(ui.Style {
-        bg: .Some(rgb(0x09090au32, 1.0)),
-        hover_bg: .Some(rgb(0x141417u32, 1.0)),
-        color: .Some(rgb(0xf5f5f7u32, 1.0)),
-        radius: radius,
+        bg: .Some(rgb(hex, 1.0)),
+        hover_bg: .Some(rgb(hover, 1.0)),
+        color: .Some(rgb(text, 1.0)),
+        radius: 8.0,
         border_w: 1.0,
-        border: .Some(edge),
-        hover_border: .Some(rgb(0xd2d7e1u32, 0.34)),
+        border: .Some(rgb(INK, line)),
         pad: ui.Insets.xy(16.0, 8.0),
-        font: ui.Font.sized(12.0, face),
+        font: ui.Font.sized(12.5, face),
+    })
+}
+
+fn nav_style<Msg>(mut v: ui.View<Msg>, a: f32, text: u32, face: u8) -> ui.StyleId {
+    v.style(ui.Style {
+        bg: .Some(rgb(RAISED, a)),
+        hover_bg: .Some(rgb(RAISED, 1.0)),
+        color: .Some(rgb(text, 1.0)),
+        radius: 8.0,
+        pad: ui.Insets.xy(12.0, 8.0),
+        font: ui.Font.sized(13.0, face),
     })
 }
 
 fn look<Msg>(mut v: ui.View<Msg>, f: Faces) -> Look {
-    let silver = rgb(0xd2d7e1u32, 0.16)
-    let soft = rgb(0xd2d7e1u32, 0.09)
-    let lit = rgb(0xd2d7e1u32, 0.40)
-    let crimson = rgb(0xc8102eu32, 0.75)
-    let glass = black_glass(mut v, lit, 0.014, 18.0)
+    let panel = surface(mut v, CARD, 0.05, 20.0)
     Look {
-        page: v.style(ui.Style { bg: .Some(rgb(0x030304u32, 1.0)) }),
-        rail: v.style(ui.Style { bg: .Some(rgb(0x030304u32, 1.0)) }),
-        card: black_glass(mut v, lit, 0.022, 16.0),
-        card_on: black_glass(mut v, crimson, 0.0, 16.0),
-        glow: v.style(ui.Style { border_w: 2.0, border: .Some(rgb(0xc8102eu32, 0.16)), radius: 14.0 }),
-        no_glow: v.style(ui.Style { border_w: 2.0, border: .Some(rgb(0x000000u32, 0.0)), radius: 14.0 }),
-        panel: glass,
-        drawer: glass,
-        scrim: v.style(ui.Style { bg: .Some(rgb(0x000000u32, 0.66)), overlay: true }),
-        hair: v.style(ui.Style { bg: .Some(soft) }),
-        eyebrow: text_style(mut v, 0x777781u32, 11.5, f.medium),
-        hero: text_style(mut v, 0xf5f5f7u32, 34.0, f.strong),
-        hero_dot: text_style(mut v, 0xc8102eu32, 34.0, f.strong),
-        lead: text_style(mut v, 0xa3a3adu32, 13.0, f.body),
-        title: text_style(mut v, 0xf5f5f7u32, 18.0, f.strong),
-        name: text_style(mut v, 0xf5f5f7u32, 14.0, f.medium),
-        body: text_style(mut v, 0xa3a3adu32, 12.0, f.body),
-        tiny: text_style(mut v, 0x777781u32, 11.0, f.body),
-        mono: text_style(mut v, 0xa3a3adu32, 11.5, f.mono),
-        meta: text_style(mut v, 0x777781u32, 10.5, f.mono),
-        big: text_style(mut v, 0xf5f5f7u32, 28.0, f.figures),
-        note: text_style(mut v, 0x777781u32, 11.0, f.body),
-        on_text: text_style(mut v, 0x4cc585u32, 11.5, f.medium),
-        warn: text_style(mut v, 0xd9a441u32, 11.5, f.medium),
-        pin: text_style(mut v, 0xc4c6ceu32, 12.0, f.medium),
-        chev: text_style(mut v, 0xa3a3adu32, 18.0, f.body),
-        badge: v.style(ui.Style {
-            gradient: .Some(ui.Gradient { from: rgb(0x1c1c20u32, 1.0), to: rgb(0x0a0a0cu32, 1.0), vertical: true, rim_alpha: 0.3 }),
-            radius: 14.0,
-            border_w: 1.0,
-            border: .Some(silver),
-        }),
-        badge_letter: v.style(ui.Style {
-            color: .Some(rgb(0xd8dae0u32, 1.0)),
-            font: ui.Font.aligned(19.0, f.strong, ui.TextAlign.Center),
-            text_align: .Some(ui.TextAlign.Center),
-        }),
-        dot_on: v.style(ui.Style { bg: .Some(rgb(0x3ecf7au32, 1.0)), corners: ui.CornerShape.Circle }),
-        dot_off: v.style(ui.Style { bg: .Some(rgb(0x777781u32, 1.0)), corners: ui.CornerShape.Circle }),
-        dot_red: v.style(ui.Style { bg: .Some(rgb(0xc8102eu32, 1.0)), corners: ui.CornerShape.Circle }),
-        nav_on: v.style(ui.Style {
-            bg: .Some(rgb(0x0e0e10u32, 1.0)),
-            color: .Some(rgb(0xf5f5f7u32, 1.0)),
-            pad: ui.Insets.xy(20.0, 13.0),
-            font: ui.Font.sized(13.0, f.medium),
-        }),
-        nav_off: v.style(ui.Style {
-            bg: .Some(rgb(0x000000u32, 0.0)),
-            hover_bg: .Some(rgb(0x0b0b0du32, 1.0)),
-            color: .Some(rgb(0xa3a3adu32, 1.0)),
-            pad: ui.Insets.xy(20.0, 13.0),
-            font: ui.Font.sized(13.0, f.body),
-        }),
-        nav_bar: v.style(ui.Style { bg: .Some(rgb(0xc8102eu32, 1.0)) }),
-        chip_on: button_style(mut v, crimson, 999.0, f.medium),
-        chip_off: button_style(mut v, soft, 999.0, f.medium),
-        btn: button_style(mut v, silver, 999.0, f.medium),
-        primary: button_style(mut v, crimson, 999.0, f.medium),
+        page: v.style(ui.Style { bg: .Some(rgb(GROUND, 1.0)) }),
+        rail: v.style(ui.Style { bg: .Some(rgb(RAIL, 1.0)) }),
+        card: surface(mut v, CARD, 0.05, 16.0),
+        card_on: surface(mut v, RAISED, 0.10, 16.0),
+        panel: panel,
+        drawer: panel,
+        scrim: v.style(ui.Style { bg: .Some(rgb(0x000000u32, 0.6)), overlay: true }),
+        hair: v.style(ui.Style { bg: .Some(rgb(INK, 0.08)) }),
+        hero: text_style(mut v, INK, 28.0, f.medium),
+        title: text_style(mut v, INK, 16.0, f.medium),
+        name: text_style(mut v, INK, 14.0, f.medium),
+        body: text_style(mut v, INK_2, 13.0, f.body),
+        tiny: text_style(mut v, INK_3, 12.0, f.body),
+        mono: text_style(mut v, INK_2, 12.0, f.mono),
+        meta: text_style(mut v, INK_3, 11.0, f.mono),
+        big: text_style(mut v, INK, 28.0, f.figures),
+        big_warn: text_style(mut v, AMBER, 28.0, f.figures),
+        note: text_style(mut v, INK_3, 12.0, f.body),
+        warn: text_style(mut v, AMBER, 12.0, f.medium),
+        error: text_style(mut v, 0xe5484du32, 12.0, f.medium),
+        pin: text_style(mut v, INK_2, 12.0, f.medium),
+        dot_on: v.style(ui.Style { bg: .Some(rgb(INK, 1.0)), corners: ui.CornerShape.Circle }),
+        dot_off: v.style(ui.Style { bg: .Some(rgb(0x4a4a4fu32, 1.0)), corners: ui.CornerShape.Circle }),
+        dot_warn: v.style(ui.Style { bg: .Some(rgb(AMBER, 1.0)), corners: ui.CornerShape.Circle }),
+        bar_last: fill_style(mut v, INK, 4.0),
+        bar: fill_style(mut v, 0x46464cu32, 4.0),
+        nav_on: nav_style(mut v, 1.0, INK, f.medium),
+        nav_off: nav_style(mut v, 0.0, INK_2, f.body),
+        chip_on: button_style(mut v, RAISED, RAISED, INK, 0.16, f.medium),
+        chip_off: button_style(mut v, GROUND, RAISED, INK_2, 0.08, f.medium),
+        btn: button_style(mut v, RAISED, 0x2c2c2fu32, INK, 0.08, f.medium),
+        primary: button_style(mut v, INK, 0xffffffu32, GROUND, 0.0, f.medium),
         link: v.style(ui.Style {
-            bg: .Some(rgb(0x000000u32, 0.0)),
-            hover_bg: .Some(rgb(0x0f0f11u32, 1.0)),
-            color: .Some(rgb(0xa3a3adu32, 1.0)),
+            bg: .Some(rgb(RAISED, 0.0)),
+            hover_bg: .Some(rgb(RAISED, 1.0)),
+            color: .Some(rgb(INK_2, 1.0)),
             radius: 8.0,
-            pad: ui.Insets.xy(10.0, 5.0),
+            pad: ui.Insets.xy(12.0, 6.0),
             font: ui.Font.sized(12.0, f.medium),
         }),
-        row_off: button_style(mut v, soft, 9.0, f.body),
-        row_on: button_style(mut v, crimson, 9.0, f.medium),
-        track: v.style(ui.Style { bg: .Some(rgb(0x141417u32, 1.0)), radius: 999.0, clip_children: true }),
-        fill: v.style(ui.Style { bg: .Some(rgb(0xa50f28u32, 1.0)), radius: 999.0 }),
+        row_off: button_style(mut v, CARD, RAISED, INK_2, 0.08, f.body),
+        row_on: button_style(mut v, RAISED, RAISED, INK, 0.16, f.medium),
+        track: v.style(ui.Style { bg: .Some(rgb(RAISED, 1.0)), radius: 4.0, clip_children: true }),
+        fill: fill_style(mut v, INK_2, 4.0),
         search: v.style(ui.Style {
-            bg: .Some(rgb(0x09090au32, 1.0)),
-            color: .Some(rgb(0xf5f5f7u32, 1.0)),
-            radius: 999.0,
+            bg: .Some(rgb(CARD, 1.0)),
+            color: .Some(rgb(INK, 1.0)),
+            radius: 8.0,
             border_w: 1.0,
-            border: .Some(silver),
-            pad: ui.Insets.xy(16.0, 8.0),
-            font: ui.Font.sized(12.5, f.body),
+            border: .Some(rgb(INK, 0.08)),
+            pad: ui.Insets.xy(12.0, 8.0),
+            font: ui.Font.sized(13.0, f.body),
         }),
-    }
-}
-
-/// One letter for a project badge, from its first kind.
-fn kind_letter(p: Project) -> str {
-    if p.kinds.is_empty() {
-        return "·".clone()
-    }
-    match p.kinds[0] {
-        .Git => "G".clone(),
-        .Node => "N".clone(),
-        .Rust => "R".clone(),
-        .Go => "Go".clone(),
-        .Python => "P".clone(),
-        .Blood => "B".clone(),
-        .Swift => "S".clone(),
-        .Deno => "D".clone(),
     }
 }
 
@@ -211,129 +180,140 @@ fn rule<Msg>(mut v: ui.View<Msg>, key: str, st: ui.StyleId) {
     v.rect(key, ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 } })
 }
 
-fn stat_card(mut v: ui.View<Msg>, key: str, title: str, num: str, note: str, lk: Look, move msg: Option<Msg> = .None) {
-    v.col(key, ui.Box { style: lk.card, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 98.0 }, gap: 8.0, justify: ui.Justify.Center }, |mut v| {
+fn stat_card(mut v: ui.View<Msg>, key: str, title: str, num: str, note: str, warn: bool, lk: Look, move msg: Option<Msg> = .None) {
+    v.col(key, ui.Box { w: ui.Sizing.Fixed { pt: 208.0 }, h: ui.Sizing.Fixed { pt: 76.0 }, gap: 4.0 }, |mut v| {
         if msg is .Some(m) {
             v.on_click(m.clone())
         }
-        v.text("l", title, lk.body)
-        v.row("v", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.End }, |mut v| {
-            v.text("n", num, lk.big)
-            v.text("s", note, lk.note)
+        v.row("l", ui.Box { gap: 8.0, align: ui.Align.Center }, |mut v| {
+            if warn {
+                dot(mut v, "d", lk.dot_warn)
+            }
+            v.text("t", title, lk.tiny)
         })
+        v.text("n", num, if warn { lk.big_warn } else { lk.big })
+        v.text("s", note, lk.note)
     })
 }
 
-fn project_card<Msg>(mut v: ui.View<Msg>, key: str, p: Project, picked: bool, active: bool, work: str, lk: Look, move msg: Msg) {
+/// A project: its name, what it is and when, and whether work is unsaved.
+fn project_card<Msg>(mut v: ui.View<Msg>, key: str, s: State, i: u64, picked: bool, lk: Look, move msg: Msg) {
     let st = if picked { lk.card_on } else { lk.card }
-    let ring = if picked { lk.glow } else { lk.no_glow }
-    v.col(key, ui.Box { style: ring, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 116.0 }, pad: ui.Insets.all(2.0) }, |mut v| {
-    // Called first inside the block, so the whole card is the control.
-    v.on_click(move msg)
-    v.row("face", ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 16.0, align: ui.Align.Center }, |mut v| {
-        v.col("badge", ui.Box { style: lk.badge, w: ui.Sizing.Fixed { pt: 54.0 }, h: ui.Sizing.Fixed { pt: 54.0 }, justify: ui.Justify.Center, align: ui.Align.Center }, |mut v| {
-            v.text("l", kind_letter(p), lk.badge_letter)
+    v.col(key, ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 92.0 }, gap: 6.0, justify: ui.Justify.Center }, |mut v| {
+        // Called first inside the block, so the whole card is the control.
+        v.on_click(move msg)
+        v.row("nm", ui.Box { gap: 8.0, align: ui.Align.Center }, |mut v| {
+            v.text("n", s.projects[i].name.clone(), lk.name)
+            if s.projects[i].pinned {
+                v.text("pin", "★", lk.pin)
+            }
         })
-        v.col("txt", ui.Box { gap: 7.0, w: ui.Sizing.Fill }, |mut v| {
-            v.row("nm", ui.Box { gap: 6.0, align: ui.Align.Center }, |mut v| {
-                v.text("n", p.name.clone(), lk.name)
-                if p.pinned {
-                    v.text("pin", "★", lk.pin)
-                }
-            })
-            v.text("kinds", p.kind_text(), lk.body)
-            v.row("state", ui.Box { gap: 7.0, align: ui.Align.Center }, |mut v| {
-                if active {
-                    dot(mut v, "d", lk.dot_on)
-                    v.text("t", "Active", lk.on_text)
+        let about = s.projects[i].kind_text()
+        if s.projects[i].modified_ns > 0 {
+            about.push(" · ")
+            about.push(ago_text(s.projects[i].modified_ns, s.now_ns))
+        }
+        v.text("kinds", about, lk.tiny)
+        v.row("state", ui.Box { gap: 8.0, align: ui.Align.Center }, |mut v| {
+            if git_of(s, s.projects[i].path) is .Some(g) {
+                let state = git_summary(g)
+                if needs_attention(g) {
+                    dot(mut v, "d", lk.dot_warn)
+                    v.text("work", state, lk.warn)
+                } else if g.failed {
+                    v.text("work", "Git could not be read", lk.tiny)
                 } else {
-                    dot(mut v, "d", lk.dot_off)
-                    v.text("t", "Idle", lk.body)
+                    v.text("work", if state.is_empty() { "Everything saved".clone() } else { state }, lk.tiny)
                 }
-                if !work.is_empty() {
-                    v.text("work", work, lk.warn)
-                }
-            })
+            } else {
+                v.text("work", if s.projects[i].has_kind(.Git) { "Reading Git".clone() } else { "Not in Git".clone() }, lk.tiny)
+            }
         })
-        v.text("chev", "›", lk.chev)
-    })
     })
 }
 
-fn work_text(s: State, i: u64) -> str {
-    if git_of(s, s.projects[i].path) is .Some(g) { git_summary(g) } else { "".clone() }
-}
-
-/// Two cards per row for the projects in `idxs`.
-fn card_grid(mut v: ui.View<Msg>, s: State, idxs: Vec<u64>, lk: Look) {
+/// The projects in `idxs`, one or two to a row.
+fn card_grid(mut v: ui.View<Msg>, s: State, idxs: Vec<u64>, cols: u64, lk: Look) {
     let picked = selected_project(s)
     let r: u64 = 0
     loop {
         if r >= idxs.len() {
             break
         }
-        v.row(keyed("grow", r), ui.Box { gap: 12.0, w: ui.Sizing.Fill }, |mut v| {
+        v.row(keyed("grow", r), ui.Box { gap: 8.0, w: ui.Sizing.Fill }, |mut v| {
             let a = idxs[r]
-            project_card(mut v, "a", s.projects[a], picked == .Some(a), is_active(s.projects[a], s.now_ns), work_text(s, a), lk, Msg.PickProject(a))
-            if r + 1 < idxs.len() {
-                let b = idxs[r + 1]
-                project_card(mut v, "b", s.projects[b], picked == .Some(b), is_active(s.projects[b], s.now_ns), work_text(s, b), lk, Msg.PickProject(b))
-            } else {
-                v.spacer("pad", ui.Sizing.Fill, ui.Sizing.Hug)
+            project_card(mut v, "a", s, a, picked == .Some(a), lk, Msg.PickProject(a))
+            if cols > 1 {
+                if r + 1 < idxs.len() {
+                    let b = idxs[r + 1]
+                    project_card(mut v, "b", s, b, picked == .Some(b), lk, Msg.PickProject(b))
+                } else {
+                    v.spacer("pad", ui.Sizing.Fill, ui.Sizing.Hug)
+                }
             }
         })
-        r = r + 2
+        r = r + cols
     }
 }
 
 fn nav_item(mut v: ui.View<Msg>, key: str, text: str, picked: bool, lk: Look, move msg: Msg) {
     let st = if picked { lk.nav_on } else { lk.nav_off }
-    v.row(key, ui.Box { w: ui.Sizing.Fill, align: ui.Align.Center }, |mut v| {
-        if picked {
-            v.rect("bar", ui.Box { style: lk.nav_bar, w: ui.Sizing.Fixed { pt: 3.0 }, h: ui.Sizing.Fixed { pt: 42.0 } })
-        } else {
-            v.spacer("bar", ui.Sizing.Fixed { pt: 3.0 }, ui.Sizing.Fixed { pt: 42.0 })
-        }
-        v.button_box("b", text, ui.Sizing.Fill, ui.Sizing.Fixed { pt: 42.0 }, st, move msg)
-    })
+    v.button_box(key, text, ui.Sizing.Fill, ui.Sizing.Fixed { pt: 36.0 }, st, move msg)
 }
 
 fn rail(mut v: ui.View<Msg>, s: State, lk: Look) {
-    v.col("rail", ui.Box { style: lk.rail, w: ui.Sizing.Fixed { pt: 168.0 }, h: ui.Sizing.Fill, gap: 4.0 }, |mut v| {
-        v.col("brand", ui.Box { pad: ui.Insets.xy(24.0, 28.0), gap: 8.0 }, |mut v| {
+    v.col("rail", ui.Box { style: lk.rail, w: ui.Sizing.Fixed { pt: 168.0 }, h: ui.Sizing.Fill, gap: 4.0, pad: ui.Insets.xy(12.0, 24.0) }, |mut v| {
+        v.col("brand", ui.Box { pad: ui.Insets.xy(12.0, 0.0), gap: 8.0 }, |mut v| {
             brand_mark(mut v, "mark")
+            v.text("name", "Cockpit", lk.name)
         })
+        v.spacer("below", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 24.0 })
         nav_item(mut v, "n0", "Projects", s.page <= 1, lk, Msg.GoPage(0))
         nav_item(mut v, "n2", "Activity", s.page == 2, lk, Msg.GoPage(2))
         nav_item(mut v, "n3", "Analytics", s.page == 3, lk, Msg.GoPage(3))
         nav_item(mut v, "n4", "Settings", s.page == 4, lk, Msg.GoPage(4))
         nav_item(mut v, "n5", "Help", s.page == 5, lk, Msg.GoPage(5))
         v.spacer("gap", ui.Sizing.Fill, ui.Sizing.Fill)
-        v.col("foot", ui.Box { pad: ui.Insets.xy(20.0, 20.0), gap: 4.0 }, |mut v| {
+        v.col("foot", ui.Box { pad: ui.Insets.xy(12.0, 0.0), gap: 4.0 }, |mut v| {
             v.text("count", count_line(s.projects.len(), 0), lk.body)
-            v.text("local", "All data stays on this Mac", lk.tiny)
+            v.text("local", "Stays on this Mac", lk.tiny)
         })
     })
 }
 
+/// The heading names the page you are on.
+fn page_title(s: State) -> str {
+    if s.root.is_empty() {
+        return "Welcome".clone()
+    }
+    if s.page == 2 {
+        return "Activity".clone()
+    }
+    if s.page == 3 {
+        return "Analytics".clone()
+    }
+    if s.page == 4 {
+        return "Settings".clone()
+    }
+    if s.page == 5 {
+        return "Help".clone()
+    }
+    "Projects".clone()
+}
+
 fn header(mut v: ui.View<Msg>, s: State, lk: Look) {
-    v.stack("head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 152.0 } }, |mut v| {
-        v.row("over", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, pad: ui.Insets.xy(32.0, 26.0) }, |mut v| {
-            v.col("titles", ui.Box { gap: 8.0, w: ui.Sizing.Fill }, |mut v| {
-                v.text("eyebrow", "Project Cockpit", lk.eyebrow)
-                v.row("hello", ui.Box { align: ui.Align.End }, |mut v| {
-                    v.text("h", "Welcome back, Kishan", lk.hero)
-                    v.text("dot", ".", lk.hero_dot)
-                })
-                v.text("lead", "Your projects. Your progress. All in one place.", lk.lead)
-            })
-            v.row("tools", ui.Box { gap: 10.0 }, |mut v| {
+    v.row("head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 88.0 }, pad: ui.Insets.xy(32.0, 24.0), align: ui.Align.Center }, |mut v| {
+        v.col("titles", ui.Box { w: ui.Sizing.Fill }, |mut v| {
+            v.text("h", page_title(s), lk.hero)
+        })
+        if !s.root.is_empty() {
+            v.row("tools", ui.Box { w: ui.Sizing.Fixed { pt: 360.0 }, gap: 8.0, justify: ui.Justify.End }, |mut v| {
                 v.col("find", ui.Box { w: ui.Sizing.Fixed { pt: 260.0 } }, |mut v| {
-                    v.field("filter", "Search projects...", s.filter.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.FilterChanged(text))
+                    v.field("filter", "Search projects", s.filter.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.FilterChanged(text))
                 })
                 v.button_styled("rescan", "Rescan", lk.btn, Msg.Rescan)
             })
-        })
+        }
     })
 }
 
@@ -380,6 +360,20 @@ fn start_text(range: u8) -> str {
     "1 year ago".clone()
 }
 
+/// One bar for each slice of the range, with its count above it.
+fn commit_bars(mut v: ui.View<Msg>, counts: Vec<u64>, peak: u64, lk: Look) {
+    v.row("bars", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 268.0 }, gap: 12.0 }, |mut v| {
+        for k in 0..counts.len() {
+            let n = counts[k]
+            let tall = if peak == 0 || n == 0 { 2.0 } else { 4.0 + 232.0 * (n.to_f64() / peak.to_f64()).to_f32() }
+            v.col(keyed("c", k), ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 8.0, justify: ui.Justify.End, align: ui.Align.Center }, |mut v| {
+                v.text("n", num_text(n), if n == 0 { lk.meta } else { lk.mono })
+                v.rect("b", ui.Box { style: if k + 1 == counts.len() { lk.bar_last } else { lk.bar }, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: tall } })
+            })
+        }
+    })
+}
+
 fn overview_panel(mut v: ui.View<Msg>, s: State, lk: Look) {
     let counts = commit_buckets(s.commits, s.now_ns, range_days(s.range))
     let total: u64 = 0
@@ -390,48 +384,39 @@ fn overview_panel(mut v: ui.View<Msg>, s: State, lk: Look) {
             peak = n
         }
     }
-    v.col("overview", ui.Box { style: lk.panel, w: ui.Sizing.Fixed { pt: 372.0 }, h: ui.Sizing.Hug, gap: 12.0 }, |mut v| {
+    v.col("overview", ui.Box { style: lk.panel, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 12.0 }, |mut v| {
         v.row("top", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center }, |mut v| {
-            v.text("t", "Your Commits", lk.title)
-            let badge = num_text(total)
-            badge.push(if total == 1 { " commit" } else { " commits" })
-            v.text("n", badge, lk.note)
+            v.col("t", ui.Box { gap: 4.0 }, |mut v| {
+                v.text("t", "Your commits", lk.title)
+                let under = num_text(total)
+                under.push(if total == 1 { " commit, one bar per " } else { " commits, one bar per " })
+                under.push(slice_text(s.range))
+                if !s.git_queue.is_empty() {
+                    under.push(" · still reading")
+                } else if s.authors.is_empty() {
+                    under = "Set git user.email to count commits".clone()
+                }
+                v.text("n", under, lk.tiny)
+            })
+            v.row("ranges", ui.Box { gap: 4.0 }, |mut v| {
+                v.button_styled("d1", "1D", if s.range == 0 { lk.chip_on } else { lk.link }, Msg.SetRange(0))
+                v.button_styled("w1", "1W", if s.range == 1 { lk.chip_on } else { lk.link }, Msg.SetRange(1))
+                v.button_styled("m1", "1M", if s.range == 2 { lk.chip_on } else { lk.link }, Msg.SetRange(2))
+                v.button_styled("m3", "3M", if s.range == 3 { lk.chip_on } else { lk.link }, Msg.SetRange(3))
+                v.button_styled("y1", "1Y", if s.range == 4 { lk.chip_on } else { lk.link }, Msg.SetRange(4))
+            })
         })
-        rule(mut v, "r1", lk.hair)
-        let top = "peak ".clone()
-        std.text.push_u64(mut top, peak)
-        top.push(" per ")
-        top.push(slice_text(s.range))
-        if !s.git_queue.is_empty() {
-            top.push(" · still reading")
-        } else if s.authors.is_empty() {
-            top = "Set git user.email to count commits".clone()
-        }
-        v.text("peak", top, lk.tiny)
-        chart(mut v, "chart", counts, 334.0, 118.0)
+        commit_bars(mut v, counts, peak, lk)
+        rule(mut v, "r", lk.hair)
         v.row("axis", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween }, |mut v| {
             v.text("from", start_text(s.range), lk.meta)
             v.text("to", "now", lk.meta)
         })
-        v.row("ranges", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center }, |mut v| {
-            v.button_styled("d1", "1D", if s.range == 0 { lk.chip_on } else { lk.link }, Msg.SetRange(0))
-            v.button_styled("w1", "1W", if s.range == 1 { lk.chip_on } else { lk.link }, Msg.SetRange(1))
-            v.button_styled("m1", "1M", if s.range == 2 { lk.chip_on } else { lk.link }, Msg.SetRange(2))
-            v.button_styled("m3", "3M", if s.range == 3 { lk.chip_on } else { lk.link }, Msg.SetRange(3))
-            v.button_styled("y1", "1Y", if s.range == 4 { lk.chip_on } else { lk.link }, Msg.SetRange(4))
-        })
-        rule(mut v, "r2", lk.hair)
-        v.row("health", ui.Box { w: ui.Sizing.Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
-            let ok = !s.status.starts_with("Scan failed") && !s.status.starts_with("Could not")
-            dot(mut v, "d", if ok { lk.dot_on } else { lk.dot_red })
-            v.col("txt", ui.Box { gap: 3.0, w: ui.Sizing.Fill }, |mut v| {
-                v.text("s", if !ok { "Needs attention".clone() } else if s.store.skipped > 0 { "Some folders skipped".clone() } else { "All folders scanned".clone() }, lk.name)
-                let when = "Last scan: ".clone()
-                when.push(ago_text(s.scanned_ns, s.now_ns))
-                v.text("w", when, lk.meta)
-            })
-            pulse_line(mut v, "pulse")
-        })
+        let ok = !s.status.starts_with("Scan failed") && !s.status.starts_with("Could not")
+        let scan = if !ok { "The last scan had a problem".clone() } else if s.store.skipped > 0 { "Some folders were skipped".clone() } else { "All folders scanned".clone() }
+        scan.push(" · ")
+        scan.push(ago_text(s.scanned_ns, s.now_ns))
+        v.text("scan", scan, if ok { lk.tiny } else { lk.error })
     })
 }
 
@@ -461,7 +446,7 @@ fn resume_text(s: State, i: u64) -> str {
 fn resume_card(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
     v.row("resume", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 20.0, align: ui.Align.Center }, |mut v| {
         v.col("what", ui.Box { w: ui.Sizing.Fill, gap: 8.0 }, |mut v| {
-            v.text("eyebrow", "Pick up where you left off", lk.note)
+            v.text("eyebrow", "Pick up where you left off", lk.tiny)
             v.text("name", s.projects[i].name.clone(), lk.title)
             let facts: Vec<str> = Vec.new()
             let when = "Last worked on ".clone()
@@ -487,12 +472,27 @@ fn resume_card(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
                 v.text("status", s.status.clone(), lk.warn)
             }
         })
-        v.col("do", ui.Box { w: ui.Sizing.Fixed { pt: 290.0 }, gap: 10.0 }, |mut v| {
-            v.row("b", ui.Box { gap: 10.0 }, |mut v| {
+        v.col("do", ui.Box { w: ui.Sizing.Fixed { pt: 220.0 }, gap: 8.0 }, |mut v| {
+            v.row("b", ui.Box { gap: 8.0 }, |mut v| {
                 v.button_styled("details", "Details", lk.btn, Msg.PickProject(i))
                 v.button_styled("go", "Resume", lk.primary, Msg.Resume(i))
             })
             v.text("will", resume_text(s, i), lk.tiny)
+        })
+    })
+}
+
+/// The first screen, before there is a folder to scan.
+fn welcome_page(mut v: ui.View<Msg>, s: State, lk: Look) {
+    v.col("welcome", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 14.0 }, |mut v| {
+        v.text("t", "Choose your projects folder", lk.title)
+        v.text("d", "Pick the folder that holds your code. Project Cockpit lists the projects up to three levels inside it.", lk.body)
+        v.text("p", "Everything stays on this Mac. You can change the folder later under Settings.", lk.body)
+        if !s.status.is_empty() {
+            v.text("status", s.status.clone(), lk.warn)
+        }
+        v.row("b", ui.Box { gap: 10.0 }, |mut v| {
+            v.button_styled("choose", "Choose folder", lk.primary, Msg.ChooseRoot)
         })
     })
 }
@@ -513,27 +513,28 @@ fn home_page(mut v: ui.View<Msg>, s: State, lk: Look) {
             gits = gits + 1
         }
     }
-    v.scroll("home", ui.Box { h: ui.Sizing.Fill, gap: 18.0 }, |mut v| {
+    v.scroll("home", ui.Box { h: ui.Sizing.Fill, gap: 24.0 }, |mut v| {
         v.row("stats", ui.Box { gap: 16.0, w: ui.Sizing.Fill }, |mut v| {
-            stat_card(mut v, "s1", "Total Projects", num_text(total), skip_text(s.store.skipped), lk)
-            stat_card(mut v, "s2", "Active (30 days)", num_text(active), share_text(active, total), lk)
-            stat_card(mut v, "s3", "With Run Commands", num_text(runnable), share_text(runnable, total), lk)
+            stat_card(mut v, "s1", "Projects", num_text(total), skip_text(s.store.skipped), false, lk)
+            stat_card(mut v, "s2", "Active in 30 days", num_text(active), share_text(active, total), false, lk)
+            stat_card(mut v, "s3", "With run commands", num_text(runnable), share_text(runnable, total), false, lk)
             let repos = if s.git_queue.is_empty() { "of ".clone() } else { "checking, of ".clone() }
             std.text.push_u64(mut repos, gits)
             repos.push(" repos")
-            stat_card(mut v, "s4", "Needs Attention", num_text(attention_count(s)), repos, lk, .Some(Msg.GoProjects(3)))
+            let unsaved = attention_count(s)
+            stat_card(mut v, "s4", "Unsaved work", num_text(unsaved), repos, unsaved > 0, lk, .Some(Msg.GoProjects(3)))
         })
         if last_worked(s) is .Some(i) {
             resume_card(mut v, s, i, lk)
         }
-        v.row("mid", ui.Box { gap: 18.0, w: ui.Sizing.Fill }, |mut v| {
-            v.col("yours", ui.Box { gap: 16.0, w: ui.Sizing.Fill }, |mut v| {
-                section_head(mut v, "h", "Your Projects", "View all  →", lk, Msg.GoProjects(0))
+        v.row("mid", ui.Box { gap: 16.0, w: ui.Sizing.Fill }, |mut v| {
+            v.col("yours", ui.Box { gap: 8.0, w: ui.Sizing.Fixed { pt: 360.0 } }, |mut v| {
+                section_head(mut v, "h", "Your projects", "View all", lk, Msg.GoProjects(0))
                 let idxs = shown(s)
                 if idxs.is_empty() {
                     v.text("empty", empty_text(total), lk.body)
                 } else {
-                    card_grid(mut v, s, idxs, lk)
+                    card_grid(mut v, s, idxs, 1, lk)
                 }
             })
             overview_panel(mut v, s, lk)
@@ -548,7 +549,7 @@ fn projects_page(mut v: ui.View<Msg>, s: State, lk: Look) {
         v.button_styled("m_all", "All projects", if s.mode == 0 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(0))
         v.button_styled("m_pin", "Pinned", if s.mode == 1 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(1))
         v.button_styled("m_recent", "Recent", if s.mode == 2 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(2))
-        v.button_styled("m_work", "Needs attention", if s.mode == 3 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(3))
+        v.button_styled("m_work", "Unsaved work", if s.mode == 3 { lk.chip_on } else { lk.chip_off }, Msg.SetMode(3))
         v.spacer("sp", ui.Sizing.Fill, ui.Sizing.Hug)
         v.button_styled("l_grid", "Grid", if s.layout == 0 { lk.chip_on } else { lk.chip_off }, Msg.SetLayout(0))
         v.button_styled("l_list", "List", if s.layout == 1 { lk.chip_on } else { lk.chip_off }, Msg.SetLayout(1))
@@ -559,7 +560,7 @@ fn projects_page(mut v: ui.View<Msg>, s: State, lk: Look) {
         })
     } else if s.layout == 0 {
         v.scroll("grid", ui.Box { h: ui.Sizing.Fill, gap: 14.0 }, |mut v| {
-            card_grid(mut v, s, idxs, lk)
+            card_grid(mut v, s, idxs, 2, lk)
         })
     } else {
         v.scroll("rows", ui.Box { h: ui.Sizing.Fill, gap: 6.0 }, |mut v| {
@@ -702,70 +703,175 @@ fn help_page(mut v: ui.View<Msg>, lk: Look) {
         meta_row(mut v, "k2", "Move selection", "↑ / ↓", lk)
         meta_row(mut v, "k3", "Open Terminal", "Enter", lk)
         meta_row(mut v, "k4", "Close a panel", "Esc", lk)
-        v.text("d", "Click a card for run commands, git status, notes, pin and Finder.", lk.body)
+        v.text("d", "Click a card for its overview, git status and run commands.", lk.body)
     })
+}
+
+fn tab_button(mut v: ui.View<Msg>, key: str, text: str, i: u8, s: State, lk: Look) {
+    v.button_styled(key, text, if s.tab == i { lk.chip_on } else { lk.link }, Msg.SetTab(i))
+}
+
+fn log_row(mut v: ui.View<Msg>, key: str, c: LogLine, mark: str, lk: Look) {
+    v.col(key, ui.Box { gap: 4.0 }, |mut v| {
+        v.text("s", c.subject.clone(), lk.body)
+        v.row("m", ui.Box { gap: 8.0 }, |mut v| {
+            v.text("h", c.hash.clone(), lk.meta)
+            v.text("w", c.when.clone(), lk.tiny)
+            if !mark.is_empty() {
+                v.text("u", mark, lk.warn)
+            }
+        })
+    })
+}
+
+fn overview_tab(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
+    v.row("where", ui.Box { w: ui.Sizing.Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
+        v.col("p", ui.Box { w: ui.Sizing.Fill }, |mut v| {
+            v.text("path", s.projects[i].path.clone(), lk.meta)
+        })
+        v.button_styled("copy", "Copy path", lk.link, Msg.CopyPath)
+    })
+    meta_row(mut v, "m1", "Kind", s.projects[i].kind_text(), lk)
+    mono_row(mut v, "m2", "Branch", branch_text(s.projects[i]), lk)
+    mono_row(mut v, "m3", "Changed", date_text(s.projects[i]), lk)
+    v.row("actions", ui.Box { gap: 8.0 }, |mut v| {
+        if pick_editor(s.store.editor, s.editors) is .Some(editor) {
+            v.button_styled("editor", editor_label(editor), lk.primary, Msg.OpenEditor)
+        }
+        v.button_styled("terminal", "Terminal", lk.btn, Msg.OpenTerminal)
+        v.button_styled("finder", "Finder", lk.btn, Msg.OpenFinder)
+        if s.projects[i].pinned {
+            v.button_styled("pin", "Unpin", lk.btn, Msg.TogglePin)
+        } else {
+            v.button_styled("pin", "Pin", lk.btn, Msg.TogglePin)
+        }
+    })
+    if s.repo is .Some(r) {
+        if !r.web.is_empty() {
+            v.row("remote", ui.Box { gap: 8.0 }, |mut v| {
+                v.button_styled("web", if r.web.starts_with("https://github.com/") { "Open on GitHub" } else { "Open remote page" }, lk.btn, Msg.OpenRemote)
+            })
+        }
+    }
+    v.text("notes_t", "Notes", lk.name)
+    v.field("notes", "Add a note", s.projects[i].notes.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.NotesChanged(text))
+}
+
+fn git_tab(mut v: ui.View<Msg>, s: State, r: RepoDetail, lk: Look) {
+    if r.info.failed {
+        v.text("failed", "Could not read this repository.", lk.body)
+        return
+    }
+    let counts = git_summary(r.info)
+    if !counts.is_empty() {
+        v.text("counts", counts, if needs_attention(r.info) { lk.warn } else { lk.body })
+    }
+    v.text("advice", advice(r.info), lk.body)
+    v.row("do", ui.Box { gap: 8.0 }, |mut v| {
+        v.button_styled("fetch", "Fetch", lk.btn, Msg.GitFetch)
+        if r.info.upstream && !diverged(r.info) {
+            v.button_styled("pull", "Pull", if r.info.behind > 0 { lk.primary } else { lk.btn }, Msg.GitPull)
+            if r.info.ahead > 0 {
+                v.button_styled("push", if s.confirm_push { "Confirm push" } else { "Push" }, lk.primary, Msg.GitPush)
+            }
+        }
+        if diverged(r.info) {
+            v.button_styled("term", "Terminal", lk.primary, Msg.OpenTerminal)
+        }
+        v.button_styled("again", "Refresh", lk.link, Msg.GitRefresh)
+    })
+    if s.confirm_push {
+        let ask = "Press Confirm push to send ".clone()
+        std.text.push_u64(mut ask, r.info.ahead)
+        ask.push(if r.info.ahead == 1 { " commit to the remote." } else { " commits to the remote." })
+        v.text("ask", ask, lk.warn)
+    }
+    rule(mut v, "r1", lk.hair)
+    let head = "Changed files".clone()
+    if r.file_count > 0 {
+        head.push(" (")
+        std.text.push_u64(mut head, r.file_count)
+        head.push(")")
+    }
+    v.text("files_t", head, lk.name)
+    if r.files.is_empty() {
+        v.text("clean", "Nothing changed since the last commit.", lk.tiny)
+    }
+    for k in 0..r.files.len() {
+        v.row(keyed("f", k), ui.Box { w: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
+            v.col("s", ui.Box { w: ui.Sizing.Fixed { pt: 64.0 } }, |mut v| {
+                v.text("t", r.files[k].state.clone(), lk.tiny)
+            })
+            v.text("p", r.files[k].path.clone(), lk.mono)
+        })
+    }
+    if r.file_count > r.files.len() {
+        let more = "and ".clone()
+        std.text.push_u64(mut more, r.file_count - r.files.len())
+        more.push(" more")
+        v.text("more", more, lk.tiny)
+    }
+    if !r.incoming.is_empty() {
+        rule(mut v, "r2", lk.hair)
+        v.text("in_t", "On the remote, not here", lk.name)
+        for k in 0..r.incoming.len() {
+            log_row(mut v, keyed("in", k), r.incoming[k], "".clone(), lk)
+        }
+    }
+    rule(mut v, "r3", lk.hair)
+    v.text("log_t", "Recent commits", lk.name)
+    for k in 0..r.commits.len() {
+        let mark = if r.unpushed.contains(r.commits[k].hash) { "not pushed".clone() } else { "".clone() }
+        log_row(mut v, keyed("c", k), r.commits[k], mark, lk)
+    }
+}
+
+fn run_tab(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
+    if s.projects[i].run_cmds.is_empty() {
+        v.text("run_none", "No commands found in this project.", lk.body)
+    }
+    for c in 0..s.projects[i].run_cmds.len() {
+        v.row(keyed("cmd", c), ui.Box { w: ui.Sizing.Fill, gap: 12.0, align: ui.Align.Center }, |mut v| {
+            v.col("t", ui.Box { w: ui.Sizing.Fill, gap: 4.0 }, |mut v| {
+                v.text("l", s.projects[i].run_cmds[c].label.clone(), lk.name)
+                v.text("c", s.projects[i].run_cmds[c].cmd.clone(), lk.mono)
+            })
+            v.button_styled("go", "Run", lk.btn, Msg.Run(c))
+        })
+    }
+    if !s.projects[i].run_cmds.is_empty() {
+        v.text("where", "Commands open in a new Terminal window.", lk.tiny)
+    }
 }
 
 fn drawer(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
     v.row("veil", ui.Box { style: lk.scrim, w: ui.Sizing.Fill, h: ui.Sizing.Fill, justify: ui.Justify.End, pad: ui.Insets.all(14.0) }, |mut v| {
-        v.col("drawer", ui.Box { style: lk.drawer, w: ui.Sizing.Fixed { pt: 420.0 }, h: ui.Sizing.Fill, gap: 16.0 }, |mut v| {
+        v.col("drawer", ui.Box { style: lk.drawer, w: ui.Sizing.Fixed { pt: 540.0 }, h: ui.Sizing.Fill, gap: 16.0 }, |mut v| {
             v.row("top", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center }, |mut v| {
                 v.text("n", s.projects[i].name.clone(), lk.title)
                 v.button_styled("close", "Close", lk.btn, Msg.CloseDetails)
             })
+            v.row("tabs", ui.Box { gap: 4.0 }, |mut v| {
+                tab_button(mut v, "t0", "Overview", 0, s, lk)
+                if s.repo is .Some(_r) {
+                    tab_button(mut v, "t1", "Git", 1, s, lk)
+                }
+                tab_button(mut v, "t2", "Run", 2, s, lk)
+            })
+            rule(mut v, "under", lk.hair)
+            if s.status != count_line(s.projects.len(), s.store.skipped) {
+                v.text("status", s.status.clone(), lk.tiny)
+            }
             v.scroll("body", ui.Box { h: ui.Sizing.Fill, gap: 16.0 }, |mut v| {
-                if s.status != count_line(s.projects.len(), s.store.skipped) {
-                    v.text("status", s.status.clone(), lk.warn)
-                }
-                v.text("path", s.projects[i].path.clone(), lk.meta)
-                meta_row(mut v, "m1", "Kind", s.projects[i].kind_text(), lk)
-                mono_row(mut v, "m2", "Branch", branch_text(s.projects[i]), lk)
-                mono_row(mut v, "m3", "Changed", date_text(s.projects[i]), lk)
-                if git_of(s, s.projects[i].path) is .Some(g) {
-                    rule(mut v, "rg", lk.hair)
-                    v.text("git_t", "Git", lk.name)
-                    if g.failed {
-                        v.text("git_f", "Could not read this repository.", lk.body)
-                    } else {
-                        let state = git_summary(g)
-                        v.text("git_s", if state.is_empty() { "Nothing uncommitted or unpushed.".clone() } else { state }, if needs_attention(g) { lk.warn } else { lk.body })
-                        if !g.upstream {
-                            v.text("git_u", "This branch tracks no remote.", lk.body)
-                        }
-                        if !g.last_subject.is_empty() {
-                            v.text("git_d", g.last_date.clone(), lk.meta)
-                            v.text("git_m", g.last_subject.clone(), lk.body)
-                        }
+                if s.tab == 2 {
+                    run_tab(mut v, s, i, lk)
+                } else if s.tab == 1 {
+                    if s.repo is .Some(r) {
+                        git_tab(mut v, s, r, lk)
                     }
-                }
-                rule(mut v, "r", lk.hair)
-                v.text("run_t", "Run commands", lk.name)
-                if s.projects[i].run_cmds.is_empty() {
-                    v.text("run_none", "none found", lk.body)
                 } else {
-                    for c in 0..s.projects[i].run_cmds.len() {
-                        v.row(keyed("cmd", c), ui.Box { w: ui.Sizing.Fill, gap: 10.0, align: ui.Align.Center }, |mut v| {
-                            v.col("t", ui.Box { w: ui.Sizing.Fill }, |mut v| {
-                                v.text("c", cmd_text(s.projects[i].run_cmds[c]), lk.mono)
-                            })
-                            v.button_styled("go", "Run", lk.btn, Msg.Run(c))
-                        })
-                    }
+                    overview_tab(mut v, s, i, lk)
                 }
-                v.row("actions", ui.Box { gap: 8.0 }, |mut v| {
-                    if pick_editor(s.store.editor, s.editors) is .Some(editor) {
-                        v.button_styled("editor", editor_label(editor), lk.primary, Msg.OpenEditor)
-                    }
-                    v.button_styled("terminal", "Terminal", lk.btn, Msg.OpenTerminal)
-                    v.button_styled("finder", "Finder", lk.btn, Msg.OpenFinder)
-                    if s.projects[i].pinned {
-                        v.button_styled("pin", "Unpin", lk.btn, Msg.TogglePin)
-                    } else {
-                        v.button_styled("pin", "Pin", lk.btn, Msg.TogglePin)
-                    }
-                })
-                v.text("notes_t", "Notes", lk.name)
-                v.field("notes", "Add a note", s.projects[i].notes.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.NotesChanged(text))
             })
         })
     })
@@ -794,7 +900,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.col("main", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }, |mut v| {
                 header(mut v, s, lk)
                 v.col("body", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 14.0, pad: ui.Insets.xy(32.0, 2.0) }, |mut v| {
-                    if s.page == 0 {
+                    if s.root.is_empty() {
+                        welcome_page(mut v, s, lk)
+                    } else if s.page == 0 {
                         home_page(mut v, s, lk)
                     } else if s.page == 1 {
                         projects_page(mut v, s, lk)
@@ -808,7 +916,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         help_page(mut v, lk)
                     }
                 })
-                v.spacer("bottom", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 18.0 })
+                v.spacer("bottom", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 16.0 })
             })
         })
         if s.details {
