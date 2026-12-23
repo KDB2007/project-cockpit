@@ -31,6 +31,8 @@ pub enum Msg {
     EmailsChanged(str),
     /// Ask git about the next few repositories.
     GitStep,
+    /// Open this project in the editor and run its main command.
+    Resume(u64),
 }
 
 /// Everything the window draws.
@@ -225,13 +227,11 @@ fn attention_count(s: State) -> u64 {
     n
 }
 
-/// Forget what git said and line up every repository to be asked again.
+/// Forget what git said and line up every project to be read again.
 fn State.queue_git(mut s: State) {
     let paths: Vec<str> = Vec.new()
     for i in 0..s.projects.len() {
-        if s.projects[i].has_kind(.Git) {
-            paths.push(s.projects[i].path.clone())
-        }
+        paths.push(s.projects[i].path.clone())
     }
     s.git = Vec.new()
     s.git_queue = paths
@@ -240,28 +240,116 @@ fn State.queue_git(mut s: State) {
     s.seen = Set.new()
 }
 
-/// Ask about the next batch of repositories.
-fn State.git_step(mut s: State) -> () needs { std.sys.Process } {
+fn is_repo(s: State, path: str) -> bool {
+    for i in 0..s.projects.len() {
+        if s.projects[i].path == path {
+            return s.projects[i].has_kind(.Git)
+        }
+    }
+    false
+}
+
+/// Read the next batch of projects: git, then when each was last worked on.
+fn State.git_step(mut s: State) -> () needs { std.sys.Fs, std.sys.Process } {
     if s.authors.is_empty() && !s.git_queue.is_empty() {
-        s.authors = read_authors(s.git_queue, s.store.emails)
+        let repos: Vec<str> = Vec.new()
+        for p in s.git_queue {
+            if is_repo(s, p) {
+                repos.push(p.clone())
+            }
+        }
+        s.authors = read_authors(repos, s.store.emails)
     }
     let batch: Vec<str> = Vec.new()
+    let repos: Vec<str> = Vec.new()
     let rest: Vec<str> = Vec.new()
     for p in s.git_queue {
-        if batch.len() < GIT_BATCH {
-            batch.push(p.clone())
-        } else {
+        if batch.len() + repos.len() >= GIT_BATCH {
             rest.push(p.clone())
+        } else if is_repo(s, p) {
+            repos.push(p.clone())
+        } else {
+            batch.push(p.clone())
         }
     }
     s.git_queue = rest
-    for c in move read_commits(batch, s.authors) {
-        if s.seen.insert(c.hash.clone()) {
-            s.commits.push(move c)
+    let mine = read_commits(repos, s.authors)
+    let infos = read_git(repos)
+    for i in 0..repos.len() {
+        s.store.set_activity(repos[i], last_touched(repos[i], mine[i], infos[i].changed))
+        for c in mine[i] {
+            if s.seen.insert(c.hash.clone()) {
+                s.commits.push(c.clone())
+            }
         }
     }
-    for info in move read_git(batch) {
+    for info in move infos {
         s.git.push(move info)
+    }
+    for p in batch {
+        s.store.set_activity(p, last_touched(p, Vec.new(), Vec.new()))
+    }
+    s.reload_keeping_selection()
+    if s.git_queue.is_empty() {
+        s.save_quiet()
+    }
+}
+
+/// Reload after dates changed. Cards reorder, so the selection follows its path.
+fn State.reload_keeping_selection(mut s: State) {
+    let was = s.current_path()
+    s.reload()
+    if was is .Some(path) {
+        let idxs = shown(s)
+        for k in 0..idxs.len() {
+            if s.projects[idxs[k]].path == path {
+                s.selected = k
+                return
+            }
+        }
+        // It dropped out of this view: do not show another project in its place.
+        s.details = false
+    }
+}
+
+/// The project you worked on most recently.
+fn last_worked(s: State) -> Option<u64> {
+    let best: Option<u64> = .None
+    let ns: i64 = 0
+    for i in 0..s.projects.len() {
+        if s.projects[i].modified_ns > ns {
+            ns = s.projects[i].modified_ns
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+/// Start a project's command in Terminal and say how it went.
+fn State.run_command(mut s: State, pidx: u64, i: u64) -> () needs { std.sys.Process } {
+    if i >= s.projects[pidx].run_cmds.len() {
+        return
+    }
+    let command = s.projects[pidx].run_cmds[i].cmd.clone()
+    if !safe_command(command) {
+        s.status = line("Not run, it has unusual characters:", command)
+    } else if run_in_terminal(s.projects[pidx].path, command) {
+        s.status = line("Started in Terminal:", command)
+    } else {
+        s.status = "Could not start it. Allow Cockpit to control Terminal in System Settings, Privacy, Automation.".clone()
+    }
+}
+
+/// Open a folder in the chosen editor and say how it went.
+fn State.edit(mut s: State, path: str) -> () needs { std.sys.Process } {
+    if pick_editor(s.store.editor, s.editors) is .Some(editor) {
+        if open_in_editor(path, editor) {
+            s.status = line("Opened in editor:", path)
+        } else {
+            s.status = "Could not open the editor.".clone()
+        }
+    } else {
+        s.status = "Could not find an editor in Applications.".clone()
     }
 }
 
@@ -501,29 +589,20 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         }
         Msg.Run(i) => {
             if selected_project(s) is .Some(pidx) {
-                if i < s.projects[pidx].run_cmds.len() {
-                    let command = s.projects[pidx].run_cmds[i].cmd.clone()
-                    if !safe_command(command) {
-                        s.status = line("Not run, it has unusual characters:", command)
-                    } else if run_in_terminal(s.projects[pidx].path, command) {
-                        s.status = line("Started in Terminal:", command)
-                    } else {
-                        s.status = "Could not start it. Allow Cockpit to control Terminal in System Settings, Privacy, Automation.".clone()
-                    }
-                }
+                s.run_command(pidx, i)
             }
         }
         Msg.OpenEditor => {
             let got = s.current_path()
             if got is .Some(path) {
-                if pick_editor(s.store.editor, s.editors) is .Some(editor) {
-                    if open_in_editor(path, editor) {
-                        s.status = line("Opened in editor:", path)
-                    } else {
-                        s.status = "Could not open the editor.".clone()
-                    }
-                } else {
-                    s.status = "Could not find an editor in Applications.".clone()
+                s.edit(path)
+            }
+        }
+        Msg.Resume(pidx) => {
+            if pidx < s.projects.len() {
+                s.edit(s.projects[pidx].path.clone())
+                if main_command(s.projects[pidx].run_cmds) is .Some(c) {
+                    s.run_command(pidx, c)
                 }
             }
         }

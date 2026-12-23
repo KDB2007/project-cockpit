@@ -14,6 +14,8 @@ pub struct GitInfo {
     pub last_subject: str = "",
     /// True when git could not be asked.
     pub failed: bool = false,
+    /// Files edited or added since the last commit.
+    pub changed: Vec<str> = Vec.new(),
 }
 
 /// How many repositories one batch asks about.
@@ -74,7 +76,7 @@ pub fn git_summary(g: GitInfo) -> str {
 /// by the repository's own config for watching files or hooks.
 fn git_cmd(path: str, args: [str]) -> std.sys.Command {
     let cmd = std.sys.command("git")
-    for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C"] {
+    for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=false", "-C"] {
         std.sys.arg(mut cmd, a)
     }
     std.sys.arg(mut cmd, path)
@@ -108,11 +110,14 @@ pub fn read_authors(paths: Vec<str>, extra: str) -> Vec<str> needs { std.sys.Pro
     author_patterns(emails, names, extra)
 }
 
-/// Your commits of the last year on any branch of these repositories.
-pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Commit> needs { std.sys.Process } {
-    let out: Vec<Commit> = Vec.new()
+/// Your commits of the last year on any branch, one list for each repository.
+pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Vec<Commit>> needs { std.sys.Process } {
+    let out: Vec<Vec<Commit>> = Vec.new()
     // With no author to match, git would count everybody's commits.
     if authors.is_empty() {
+        for _i in 0..paths.len() {
+            out.push(Vec.new())
+        }
         return out
     }
     let cmds: Vec<std.sys.Command> = Vec.new()
@@ -126,14 +131,14 @@ pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Commit> needs { s
         cmds.push(move cmd)
     }
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
-    if got is .Some(results) {
-        for i in 0..paths.len() {
+    for i in 0..paths.len() {
+        let mine: Vec<Commit> = Vec.new()
+        if got is .Some(results) {
             if succeeded(results[i]) {
-                for c in move parse_commits(results[i].stdout) {
-                    out.push(move c)
-                }
+                mine = parse_commits(results[i].stdout)
             }
         }
+        out.push(move mine)
     }
     out
 }
@@ -144,20 +149,33 @@ pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
     for p in paths {
         cmds.push(git_cmd(p, ["status", "--porcelain=v2", "--branch"]))
         cmds.push(git_cmd(p, ["log", "-1", "--format=%cs%x09%s"]))
+        cmds.push(git_cmd(p, ["diff", "--name-only", "--no-ext-diff", "HEAD"]))
+        cmds.push(git_cmd(p, ["ls-files", "--others", "--exclude-standard"]))
     }
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
     let out: Vec<GitInfo> = Vec.new()
     for i in 0..paths.len() {
         let info = GitInfo { path: paths[i].clone(), failed: true }
         if got is .Some(results) {
-            if succeeded(results[2 * i]) {
-                info = parse_status(paths[i], results[2 * i].stdout)
-                if succeeded(results[2 * i + 1]) {
-                    let last = results[2 * i + 1].stdout.trim()
+            if succeeded(results[4 * i]) {
+                info = parse_status(paths[i], results[4 * i].stdout)
+                if succeeded(results[4 * i + 1]) {
+                    let last = results[4 * i + 1].stdout.trim()
                     let cols = last.split("\t")
                     if cols.len() >= 2 {
                         info.last_date = cols[0].clone()
                         info.last_subject = cols[1].clone()
+                    }
+                }
+            }
+        }
+        if got is .Some(results) {
+            for k in [2u64, 3u64] {
+                if succeeded(results[4 * i + k]) {
+                    for name in results[4 * i + k].stdout.lines() {
+                        if info.changed.len() < 200 {
+                            info.changed.push(name.clone())
+                        }
                     }
                 }
             }

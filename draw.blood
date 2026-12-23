@@ -441,6 +441,62 @@ fn skip_text(n: u64) -> str {
     s
 }
 
+/// What the Resume button will do, so one click holds no surprise.
+fn resume_text(s: State, i: u64) -> str {
+    let parts: Vec<str> = Vec.new()
+    if pick_editor(s.store.editor, s.editors) is .Some(editor) {
+        let open = "Opens ".clone()
+        open.push(editor_label(editor))
+        parts.push(open)
+    }
+    if main_command(s.projects[i].run_cmds) is .Some(c) {
+        let run = if parts.is_empty() { "Runs ".clone() } else { "runs ".clone() }
+        run.push(s.projects[i].run_cmds[c].cmd)
+        parts.push(run)
+    }
+    std.text.join(parts, " and ")
+}
+
+/// The project you worked on last, and where you were.
+fn resume_card(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
+    v.row("resume", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 20.0, align: ui.Align.Center }, |mut v| {
+        v.col("what", ui.Box { w: ui.Sizing.Fill, gap: 8.0 }, |mut v| {
+            v.text("eyebrow", "Pick up where you left off", lk.note)
+            v.text("name", s.projects[i].name.clone(), lk.title)
+            let facts: Vec<str> = Vec.new()
+            let when = "Last worked on ".clone()
+            when.push(ago_text(s.projects[i].modified_ns, s.now_ns))
+            facts.push(when)
+            if s.projects[i].git_branch is .Some(b) {
+                facts.push(b.clone())
+            }
+            v.text("facts", std.text.join(facts, " · "), lk.body)
+            if git_of(s, s.projects[i].path) is .Some(g) {
+                let state = git_summary(g)
+                if !state.is_empty() {
+                    v.text("git", state, lk.warn)
+                }
+                if !g.last_subject.is_empty() {
+                    v.text("commit", line("Last commit:", g.last_subject), lk.body)
+                }
+            }
+            if !s.projects[i].notes.trim().is_empty() {
+                v.text("note", line("Your note:", s.projects[i].notes), lk.body)
+            }
+            if !s.details && s.status != count_line(s.projects.len(), s.store.skipped) {
+                v.text("status", s.status.clone(), lk.warn)
+            }
+        })
+        v.col("do", ui.Box { w: ui.Sizing.Fixed { pt: 290.0 }, gap: 10.0 }, |mut v| {
+            v.row("b", ui.Box { gap: 10.0 }, |mut v| {
+                v.button_styled("details", "Details", lk.btn, Msg.PickProject(i))
+                v.button_styled("go", "Resume", lk.primary, Msg.Resume(i))
+            })
+            v.text("will", resume_text(s, i), lk.tiny)
+        })
+    })
+}
+
 fn home_page(mut v: ui.View<Msg>, s: State, lk: Look) {
     let total = s.projects.len()
     let active: u64 = 0
@@ -467,6 +523,9 @@ fn home_page(mut v: ui.View<Msg>, s: State, lk: Look) {
             repos.push(" repos")
             stat_card(mut v, "s4", "Needs Attention", num_text(attention_count(s)), repos, lk, .Some(Msg.GoProjects(3)))
         })
+        if last_worked(s) is .Some(i) {
+            resume_card(mut v, s, i, lk)
+        }
         v.row("mid", ui.Box { gap: 18.0, w: ui.Sizing.Fill }, |mut v| {
             v.col("yours", ui.Box { gap: 16.0, w: ui.Sizing.Fill }, |mut v| {
                 section_head(mut v, "h", "Your Projects", "View all  →", lk, Msg.GoProjects(0))

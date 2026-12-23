@@ -30,10 +30,10 @@ fn click_home(x: f32, y: f32) -> Option<Msg> {
 
 test "a click anywhere on a project card picks that project" {
     // five() orders the home cards b (1), d (3), c (2), e (4).
-    assert click_home(230.0, 330.0) == .Some(Msg.PickProject(1))
-    assert click_home(400.0, 345.0) == .Some(Msg.PickProject(1))
-    assert click_home(330.0, 415.0) == .Some(Msg.PickProject(1))
-    assert click_home(800.0, 345.0) == .Some(Msg.PickProject(3))
+    assert click_home(230.0, 455.0) == .Some(Msg.PickProject(1))
+    assert click_home(400.0, 470.0) == .Some(Msg.PickProject(1))
+    assert click_home(330.0, 540.0) == .Some(Msg.PickProject(1))
+    assert click_home(800.0, 470.0) == .Some(Msg.PickProject(3))
 }
 
 test "a click anywhere on the attention card lists those projects" {

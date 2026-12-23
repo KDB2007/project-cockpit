@@ -1,0 +1,73 @@
+namespace cockpit
+
+/// Stop looking after this many files, so one huge folder cannot stall the app.
+const MAX_FILES: u64 = 1000
+
+/// How far below a project folder edits are looked for.
+const EDIT_DEPTH: u64 = 4
+
+fn file_ns(path: str) -> i64 needs { std.sys.Fs } {
+    try { std.sys.Fs.stat(path)?.modified.ns } catch { _ => 0 }
+}
+
+struct Newest {
+    ns: i64 = 0,
+    seen: u64 = 0,
+}
+
+fn Newest.walk(mut n: Newest, dir: str, depth: u64) needs { std.sys.Fs } {
+    let listed = list_opt(dir)
+    let .Some(entries) = listed else { return }
+    // A repository inside this folder is its own project.
+    if depth > 0 {
+        for e in entries {
+            if e.name == ".git" {
+                return
+            }
+        }
+    }
+    for e in move entries {
+        if e.hidden || e.name.starts_with(".") || n.seen >= MAX_FILES {
+            continue
+        }
+        match e.kind {
+            .File => {
+                n.seen = n.seen + 1
+                let at = file_ns(std.path.join(dir, e.name))
+                if at > n.ns {
+                    n.ns = at
+                }
+            }
+            .Dir => {
+                if depth < EDIT_DEPTH && !skip_name(e.name) {
+                    n.walk(std.path.join(dir, e.name), depth + 1)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// When you last worked on a project, in ns since 1970: your latest commit or
+/// your latest uncommitted edit. Without either, the newest file in the folder.
+pub fn last_touched(path: str, commits: Vec<Commit>, changed: Vec<str>) -> i64 needs { std.sys.Fs } {
+    let best: i64 = 0
+    for c in commits {
+        let ns = c.at * 1000000000
+        if ns > best {
+            best = ns
+        }
+    }
+    for name in changed {
+        let at = file_ns(std.path.join(path, name))
+        if at > best {
+            best = at
+        }
+    }
+    if best > 0 {
+        return best
+    }
+    let n = Newest {}
+    n.walk(path, 0)
+    n.ns
+}

@@ -19,6 +19,14 @@ Written in Blood 0.0.19, with the `ui` packages.
 The home page shows four counts, four projects (pinned first, then the newest)
 and a chart of your commits over time.
 
+**Pick up where you left off** shows the project you worked on last, with its
+git status, last commit and your note. **Resume** opens it in your editor and
+runs its `dev`, `start` or first command.
+
+"Worked on" means your latest commit or uncommitted edit, or the newest file
+when a project has neither. "Active", the card order and the Activity page use
+the same date.
+
 The chart counts commits of the last year on any local branch, by the emails and
 names git is configured with. Add other emails under Settings, then Rescan.
 
@@ -100,4 +108,5 @@ The tests use `MemFs`, so they never touch your files.
 | `launch.blood` | run commands and editors |
 | `git.blood` | git status and the last commit |
 | `commits.blood` | which commits are yours, counted over time |
+| `activity.blood` | when you last worked on each project |
 | `*_tests.blood` | tests for scan, store and screen |

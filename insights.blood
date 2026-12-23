@@ -8,7 +8,7 @@ const CHART_BUCKETS: u64 = 8
 
 const DAY_NS: i64 = 86400000000000
 
-/// A project counts as active when its folder changed in the last 30 days.
+/// A project counts as active when you worked on it in the last 30 days.
 pub fn is_active(p: Project, now_ns: i64) -> bool {
     p.modified_ns > 0 && now_ns - p.modified_ns <= 30 * DAY_NS
 }
@@ -30,7 +30,7 @@ fn range_days(range: u8) -> i64 {
     365
 }
 
-/// "just now", "5 min ago" or "3 h ago".
+/// "just now", "5 min ago", "3 h ago" or "4 days ago".
 pub fn ago_text(then_ns: i64, now_ns: i64) -> str {
     if then_ns <= 0 {
         return "not yet".clone()
@@ -43,9 +43,12 @@ pub fn ago_text(then_ns: i64, now_ns: i64) -> str {
     if minutes < 60 {
         std.text.push_i64(mut s, minutes)
         s.push(" min ago")
-    } else {
+    } else if minutes < 48 * 60 {
         std.text.push_i64(mut s, minutes / 60)
         s.push(" h ago")
+    } else {
+        std.text.push_i64(mut s, minutes / (24 * 60))
+        s.push(" days ago")
     }
     s
 }

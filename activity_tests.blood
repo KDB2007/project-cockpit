@@ -1,0 +1,33 @@
+namespace cockpit
+
+test "last_touched takes the newest of your commits" {
+    let commits: Vec<Commit> = Vec.new()
+    commits.push(Commit { hash: "a", at: 100 })
+    commits.push(Commit { hash: "b", at: 300 })
+    commits.push(Commit { hash: "c", at: 200 })
+    provide { std.sys.MemFs } {
+        assert last_touched("/work/a", commits, Vec.new()) == 300000000000
+    }
+}
+
+test "a scan keeps when a project was last worked on" {
+    let prev = StoreFile.empty()
+    let found = ScanResult.new("/work")
+    found.projects.push(test_project("/work/a", "a"))
+    let first = prev.after_scan(found.clone(), "")
+    first.set_activity(first.projects[0].path.clone(), 86400000000000)
+    let next = first.after_scan(found, "")
+    assert next.projects[0].modified_ns == 86400000000000
+    assert next.projects[0].modified_at == "1970-01-02"
+}
+
+test "ago_text counts days after two days" {
+    let hour: i64 = 3600000000000
+    assert ago_text(1, 1 + 47 * hour) == "47 h ago"
+    assert ago_text(1, 1 + 72 * hour) == "3 days ago"
+}
+
+test "the resume card picks the project worked on last" {
+    assert last_worked(state_with(five())) == .Some(1u64)
+    assert last_worked(state_with(Vec.new())).is_none()
+}

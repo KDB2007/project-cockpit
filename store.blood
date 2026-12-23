@@ -24,6 +24,8 @@ pub struct StoredProject {
     pub run_cmds: Vec<StoredCmd>,
     pub pinned: bool = false,
     pub notes: str = "",
+    /// When you last worked on it, or 0 before that has been worked out.
+    pub activity_ns: i64 = 0,
 }
 
 /// The pin and notes of a path the last scan did not find.
@@ -129,6 +131,21 @@ pub fn StoreFile.set_notes(mut s: StoreFile, path: str, notes: str) {
     }
 }
 
+/// Record when a project was last worked on. It replaces the folder's date.
+pub fn StoreFile.set_activity(mut s: StoreFile, path: str, ns: i64) {
+    if ns <= 0 {
+        return
+    }
+    let day = short_date(std.time.format_rfc3339(std.time.Timestamp { ns: ns }))
+    for r in mut s.projects {
+        if r.path == path {
+            r.activity_ns = ns
+            r.modified_ns = ns
+            r.modified_at = day.clone()
+        }
+    }
+}
+
 /// The pin and notes already stored for a path, or false and "" for a new one.
 pub fn StoreFile.flags_for(s: StoreFile, path: str) -> (bool, str) {
     for r in s.projects {
@@ -174,7 +191,7 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
             kept.push(StoredFlags { path: old.path.clone(), pinned: old.pinned, notes: old.notes.clone() })
         }
     }
-    StoreFile {
+    let next = StoreFile {
         version: STORE_VERSION,
         root: root,
         depth: prev.depth,
@@ -185,6 +202,11 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         editor: prev.editor.clone(),
         emails: prev.emails.clone(),
     }
+    // Keep what is already known until it is worked out again.
+    for old in prev.projects {
+        next.set_activity(old.path, old.activity_ns)
+    }
+    next
 }
 
 /// Read the store file. A missing or broken file gives an empty store.
