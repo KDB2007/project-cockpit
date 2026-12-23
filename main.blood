@@ -3,7 +3,7 @@ namespace cockpit
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live, ui.WindowHost } {
         let state = State.start(default_path())
-        ui.app.run("Project Cockpit", 1000.0, 640.0, move state, draw, |mut s, move msg, mut cmds| {
+        ui.app.run("Project Cockpit", 1120.0, 720.0, move state, draw, |mut s, move msg, mut cmds| {
             handle(mut s, move msg, mut cmds)
         })
     }

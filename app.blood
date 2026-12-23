@@ -219,57 +219,65 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                             std.text.push_u64(mut key, k)
                             let text = row_label(s.projects[idxs[k]])
                             let st = if k == s.selected { row_on } else { row_idle }
-                            v.button_styled(key, text, st, Msg.Select(k))
+                            v.button_box(key, text, ui.Sizing.Fill, ui.Sizing.Hug, st, Msg.Select(k))
                         }
                     })
                 }
             })
-            v.col("detail", ui.Box { gap: 10.0, h: ui.Sizing.Fill, pad: ui.Insets.xy(4.0, 2.0) }, |mut v| {
+            v.col("detail", ui.Box { h: ui.Sizing.Fill, gap: 0.0 }, |mut v| {
                 if s.selected < idxs.len() {
                     let p = s.projects[idxs[s.selected]]
-                    v.text("d_name", p.name.clone(), name)
-                    v.text("d_path", p.path.clone(), muted)
-                    v.row("d_kinds", ui.Box { gap: 8.0 }, |mut v| {
-                        v.text("d_kinds_l", "Kind", label)
-                        v.text("d_kinds_v", p.kind_text(), value)
+                    v.scroll("detail_scroll", ui.Box { h: ui.Sizing.Fill, gap: 12.0, pad: ui.Insets.xy(4.0, 2.0) }, |mut v| {
+                        v.col("d_head", ui.Box { gap: 2.0 }, |mut v| {
+                            v.text("d_name", p.name.clone(), name)
+                            v.text("d_path", p.path.clone(), muted)
+                        })
+                        v.row("d_meta", ui.Box { gap: 18.0 }, |mut v| {
+                            v.col("d_labels", ui.Box { gap: 6.0 }, |mut v| {
+                                v.text("d_kinds_l", "Kind", label)
+                                v.text("d_branch_l", "Branch", label)
+                                v.text("d_changed_l", "Changed", label)
+                            })
+                            v.col("d_values", ui.Box { gap: 6.0 }, |mut v| {
+                                v.text("d_kinds_v", p.kind_text(), value)
+                                let branch = p.git_branch.clone()
+                                let branch_text = match branch {
+                                    .Some(b) => b.clone(),
+                                    .None => "none".clone(),
+                                }
+                                v.text("d_branch_v", branch_text, value)
+                                let changed = if p.modified_at.is_empty() { "unknown".clone() } else { p.modified_at.clone() }
+                                v.text("d_changed_v", changed, value)
+                            })
+                        })
+                        v.col("d_run", ui.Box { gap: 4.0 }, |mut v| {
+                            v.text("d_run_t", "Run commands", label)
+                            if p.run_cmds.is_empty() {
+                                v.text("d_run_none", "none found", muted)
+                            } else {
+                                for i in 0..p.run_cmds.len() {
+                                    let key = "d_cmd".clone()
+                                    std.text.push_u64(mut key, i)
+                                    v.text(key, cmd_text(p.run_cmds[i]), value)
+                                }
+                            }
+                        })
+                        v.row("d_actions", ui.Box { gap: 8.0 }, |mut v| {
+                            v.button("finder", "Finder", Msg.OpenFinder)
+                            v.button("terminal", "Terminal", Msg.OpenTerminal)
+                            if p.pinned {
+                                v.button("pin", "Unpin", Msg.TogglePin)
+                            } else {
+                                v.button("pin", "Pin", Msg.TogglePin)
+                            }
+                        })
+                        v.col("d_notes", ui.Box { gap: 4.0 }, |mut v| {
+                            v.text("d_notes_t", "Notes", label)
+                            v.field("notes", "Add a note", p.notes.clone(), ui.FieldSpec {}, |move text| Msg.NotesChanged(text))
+                        })
                     })
-                    let branch = p.git_branch.clone()
-                    let branch_text = match branch {
-                        .Some(b) => b.clone(),
-                        .None => "none".clone(),
-                    }
-                    v.row("d_branch", ui.Box { gap: 8.0 }, |mut v| {
-                        v.text("d_branch_l", "Branch", label)
-                        v.text("d_branch_v", branch_text, value)
-                    })
-                    let changed = if p.modified_at.is_empty() { "unknown".clone() } else { p.modified_at.clone() }
-                    v.row("d_changed", ui.Box { gap: 8.0 }, |mut v| {
-                        v.text("d_changed_l", "Changed", label)
-                        v.text("d_changed_v", changed, value)
-                    })
-                    v.text("d_run_t", "Run commands", label)
-                    if p.run_cmds.is_empty() {
-                        v.text("d_run_none", "none found", muted)
-                    } else {
-                        for i in 0..p.run_cmds.len() {
-                            let key = "d_cmd".clone()
-                            std.text.push_u64(mut key, i)
-                            v.text(key, cmd_text(p.run_cmds[i]), value)
-                        }
-                    }
-                    v.row("d_actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 6.0) }, |mut v| {
-                        v.button("finder", "Finder", Msg.OpenFinder)
-                        v.button("terminal", "Terminal", Msg.OpenTerminal)
-                        if p.pinned {
-                            v.button("pin", "Unpin", Msg.TogglePin)
-                        } else {
-                            v.button("pin", "Pin", Msg.TogglePin)
-                        }
-                    })
-                    v.text("d_notes_t", "Notes", label)
-                    v.field("notes", "Notes", p.notes.clone(), ui.FieldSpec {}, |move text| Msg.NotesChanged(text))
                 } else {
-                    v.text("d_none", "Select a project.", muted)
+                    v.text("d_none", "Select a project to see its details.", muted)
                 }
             })
         })
