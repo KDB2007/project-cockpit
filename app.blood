@@ -5,6 +5,8 @@ pub enum Msg {
     FilterChanged(str),
     Select(u64),
     Rescan,
+    OpenFinder,
+    OpenTerminal,
 }
 
 /// Everything the window draws.
@@ -68,7 +70,12 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs } {
 /// Scan the root again, keep the list in step, and save the result.
 pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
     s.status = "Scanning...".clone()
-    let scanned = try { scan(s.root)? } catch { _ => { s.status = "Scan failed. Check the folder and its permissions.".clone(); return } }
+    let scanned = try { scan(s.root)? } catch {
+        _ => {
+            s.status = "Scan failed. Check the folder and its permissions.".clone()
+            return
+        }
+    }
     let at = "".clone()
     let store = s.store.clone().after_scan(scanned, at)
     s.store = store
@@ -83,6 +90,16 @@ pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
     let saved_ok = try { Option.Some(save(s.path, s.store.clone())?) } catch { _ => .None }
     if saved_ok.is_none() {
         s.status = "Scanned, but the save failed.".clone()
+    }
+}
+
+/// Path of the selected project, when there is one.
+pub fn State.current_path(s: State) -> Option<str> {
+    let idxs = visible(s.projects, s.filter)
+    if s.selected < idxs.len() {
+        .Some(s.projects[idxs[s.selected]].path.clone())
+    } else {
+        .None
     }
 }
 
@@ -111,6 +128,25 @@ fn row_text(p: Project, selected: bool) -> str {
     std.text.join(parts, " ")
 }
 
+fn line(prefix: str, value: str) -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(prefix.clone())
+    parts.push(value.clone())
+    std.text.join(parts, " ")
+}
+
+fn cmd_text(c: RunCmd) -> str {
+    let parts: Vec<str> = Vec.new()
+    parts.push(c.label.clone())
+    parts.push("→".clone())
+    parts.push(c.cmd.clone())
+    let src = "(".clone()
+    src.push(c.source.clone())
+    src.push(")")
+    parts.push(src)
+    std.text.join(parts, " ")
+}
+
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let title = v.style(ui.Style { color: .Some(ui.Theme.dark().text) })
     let idxs = visible(s.projects, s.filter)
@@ -120,23 +156,57 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             v.button("rescan", "Rescan", Msg.Rescan)
         })
         v.field("filter", "Filter", s.filter.clone(), ui.FieldSpec {}, |move text| Msg.FilterChanged(text))
-        if idxs.is_empty() {
-            v.text("empty", empty_text(s.projects.len()), title)
-        } else {
-            v.scroll("list", ui.Box { h: ui.Sizing.Fill, gap: 4.0 }, |mut v| {
-                for k in 0..idxs.len() {
-                    let key = "row".clone()
-                    std.text.push_u64(mut key, k)
-                    let label = row_text(s.projects[idxs[k]], k == s.selected)
-                    v.button(key, label, Msg.Select(k))
+        v.row("body", ui.Box { gap: 16.0, h: ui.Sizing.Fill }, |mut v| {
+            if idxs.is_empty() {
+                v.text("empty", empty_text(s.projects.len()), title)
+            } else {
+                v.scroll("list", ui.Box { w: ui.Sizing.Fixed { pt: 380.0 }, h: ui.Sizing.Fill, gap: 4.0 }, |mut v| {
+                    for k in 0..idxs.len() {
+                        let key = "row".clone()
+                        std.text.push_u64(mut key, k)
+                        let label = row_text(s.projects[idxs[k]], k == s.selected)
+                        v.button(key, label, Msg.Select(k))
+                    }
+                })
+            }
+            v.col("detail", ui.Box { gap: 6.0, h: ui.Sizing.Fill }, |mut v| {
+                if s.selected < idxs.len() {
+                    let p = s.projects[idxs[s.selected]]
+                    v.text("d_name", p.name.clone(), title)
+                    v.text("d_path", p.path.clone(), ui.StyleId.none())
+                    v.text("d_kinds", p.kind_text(), ui.StyleId.none())
+                    let branch = p.git_branch.clone()
+                    let branch_text = match branch {
+                        .Some(name) => name.clone(),
+                        .None => "none".clone(),
+                    }
+                    v.text("d_branch", line("Branch:", branch_text), ui.StyleId.none())
+                    let changed = if p.modified_at.is_empty() { "unknown".clone() } else { p.modified_at.clone() }
+                    v.text("d_changed", line("Changed:", changed), ui.StyleId.none())
+                    if p.run_cmds.is_empty() {
+                        v.text("d_run_none", "Run commands: none found", ui.StyleId.none())
+                    } else {
+                        v.text("d_run", "Run commands:", ui.StyleId.none())
+                        for i in 0..p.run_cmds.len() {
+                            let key = "d_cmd".clone()
+                            std.text.push_u64(mut key, i)
+                            v.text(key, cmd_text(p.run_cmds[i]), ui.StyleId.none())
+                        }
+                    }
+                    v.row("d_actions", ui.Box { gap: 8.0 }, |mut v| {
+                        v.button("finder", "Finder", Msg.OpenFinder)
+                        v.button("terminal", "Terminal", Msg.OpenTerminal)
+                    })
+                } else {
+                    v.text("d_none", "Select a project.", ui.StyleId.none())
                 }
             })
-        }
+        })
         v.text("status", s.status.clone(), ui.StyleId.none())
     })
 }
 
-pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Process } {
     match move msg {
         Msg.FilterChanged(text) => {
             s.filter = text
@@ -144,5 +214,25 @@ pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.
         }
         Msg.Select(i) => s.selected = i,
         Msg.Rescan => s.rescan(),
+        Msg.OpenFinder => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                if open_in_finder(path) {
+                    s.status = line("Opened in Finder:", path)
+                } else {
+                    s.status = "Could not open Finder.".clone()
+                }
+            }
+        }
+        Msg.OpenTerminal => {
+            let got = s.current_path()
+            if got is .Some(path) {
+                if open_in_terminal(path) {
+                    s.status = line("Opened Terminal at:", path)
+                } else {
+                    s.status = "Could not open Terminal.".clone()
+                }
+            }
+        }
     }
 }

@@ -1,0 +1,22 @@
+namespace cockpit
+
+/// Run `open`, with an optional app name, at a folder. True when it worked.
+fn run_open(path: str, app: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("open")
+    if !app.is_empty() {
+        std.sys.arg(mut cmd, "-a")
+        std.sys.arg(mut cmd, app)
+    }
+    std.sys.arg(mut cmd, path)
+    try { std.sys.Process.run(cmd)?; true } catch { _ => false }
+}
+
+/// Open the folder in a Finder window.
+pub fn open_in_finder(path: str) -> bool needs { std.sys.Process } {
+    run_open(path, "Finder".clone())
+}
+
+/// Open a Terminal window at the folder.
+pub fn open_in_terminal(path: str) -> bool needs { std.sys.Process } {
+    run_open(path, "Terminal".clone())
+}

@@ -55,6 +55,20 @@ fn dir_modified(path: str) -> i64 needs { std.sys.Fs } {
     try { std.sys.Fs.stat(path)?.modified.ns } catch { _ => 0 }
 }
 
+/// The date part of an ISO 8601 stamp, yyyy-mm-dd.
+pub fn short_date(iso: str) -> str {
+    if iso.len() >= 10 { iso[0..10].clone() } else { iso.clone() }
+}
+
+/// Change date of a folder as yyyy-mm-dd, or "" when unknown.
+fn dir_date(path: str) -> str needs { std.sys.Fs } {
+    let got = try { Option.Some(std.sys.Fs.stat(path)?) } catch { _ => .None }
+    match got {
+        .Some(st) => short_date(std.time.format_rfc3339(st.modified)),
+        .None => "".clone(),
+    }
+}
+
 /// Branch name from the text of `.git/HEAD`.
 pub fn head_branch(text: str) -> Option<str> {
     let t = text.trim()
@@ -250,6 +264,7 @@ fn ScanState.walk(mut st: ScanState, dir: str, depth: u64) needs { std.sys.Fs } 
                 name: leaf(dir),
                 kinds: move d.kinds,
                 modified_ns: dir_modified(dir),
+                modified_at: dir_date(dir),
                 git_branch: move d.git_branch,
                 run_cmds: move d.run_cmds,
             }

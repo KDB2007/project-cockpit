@@ -90,6 +90,8 @@ pub struct Project {
     pub kinds: Vec<Kind>,
     /// Change time of the folder, in ns since 1970. 0 means unknown.
     pub modified_ns: i64 = 0,
+    /// Change date as yyyy-mm-dd, or "" when unknown.
+    pub modified_at: str = "",
     pub git_branch: Option<str> = .None,
     pub run_cmds: Vec<RunCmd>,
 }

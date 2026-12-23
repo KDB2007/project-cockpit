@@ -76,6 +76,46 @@ test "count_line shows projects and skips" {
     assert count_line(12, 2) == "12 projects · 2 skipped"
 }
 
+test "short_date takes the date part" {
+    assert short_date("2026-12-11T09:30:00Z") == "2026-12-11"
+    assert short_date("odd") == "odd"
+}
+
+test "current_path follows the filter" {
+    let s = State {
+        store: StoreFile.empty(),
+        path: "/data/cockpit.json",
+        root: "/work",
+        projects: test_list(),
+        filter: "".clone(),
+        selected: 1,
+        status: "".clone(),
+    }
+    assert s.current_path() == .Some("/work/stockfish".clone())
+
+    let filtered = State {
+        store: s.store.clone(),
+        path: s.path.clone(),
+        root: s.root.clone(),
+        projects: s.projects.clone(),
+        filter: "tact".clone(),
+        selected: 0,
+        status: "".clone(),
+    }
+    assert filtered.current_path() == .Some("/work/TACT Platform".clone())
+
+    let far = State {
+        store: s.store.clone(),
+        path: s.path.clone(),
+        root: s.root.clone(),
+        projects: s.projects.clone(),
+        filter: "".clone(),
+        selected: 9,
+        status: "".clone(),
+    }
+    assert far.current_path().is_none()
+}
+
 test "rescan fills the list and saves the file" {
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/root/app/.git")?

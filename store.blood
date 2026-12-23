@@ -19,6 +19,7 @@ pub struct StoredProject {
     /// Short kind codes, e.g. ["git", "node"].
     pub kinds: Vec<str>,
     pub modified_ns: i64 = 0,
+    pub modified_at: str = "",
     pub git_branch: Option<str> = .None,
     pub run_cmds: Vec<StoredCmd>,
     pub pinned: bool = false,
@@ -62,6 +63,7 @@ pub fn StoredProject.from_project(move p: Project, pinned: bool, move notes: str
         name: p.name,
         kinds: kinds,
         modified_ns: p.modified_ns,
+        modified_at: p.modified_at,
         git_branch: p.git_branch,
         run_cmds: cmds,
         pinned: pinned,
@@ -87,6 +89,7 @@ pub fn StoredProject.to_project(r: StoredProject) -> Project {
         name: r.name.clone(),
         kinds: kinds,
         modified_ns: r.modified_ns,
+        modified_at: r.modified_at.clone(),
         git_branch: r.git_branch.clone(),
         run_cmds: cmds,
     }
