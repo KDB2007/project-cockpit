@@ -127,23 +127,17 @@ fn empty_text(total: u64) -> str {
     }
 }
 
-fn row_text(p: Project, selected: bool) -> str {
+fn row_label(p: Project) -> str {
     let parts: Vec<str> = Vec.new()
-    if selected {
-        parts.push("▸ ".clone())
-    } else {
-        parts.push("   ".clone())
-    }
     if p.pinned {
         parts.push("★ ".clone())
     }
     parts.push(p.name.clone())
     let kinds = p.kind_text()
     if !kinds.is_empty() {
-        parts.push("— ".clone())
         parts.push(kinds)
     }
-    std.text.join(parts, " ")
+    std.text.join(parts, "  ")
 }
 
 fn line(prefix: str, value: str) -> str {
@@ -166,57 +160,104 @@ fn cmd_text(c: RunCmd) -> str {
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let title = v.style(ui.Style { color: .Some(ui.Theme.dark().text) })
-    let big = v.style(ui.Style {
-        color: .Some(ui.Theme.dark().text),
-        font: ui.Font.sized(20.0, ui.FACE_BOLD),
+    let t = ui.Theme.dark()
+    let page = v.style(ui.Style { bg: .Some(t.bg) })
+    let bar = v.style(ui.Style { bg: .Some(t.surface) })
+    let title = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(16.0, ui.FACE_BOLD) })
+    let name = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(22.0, ui.FACE_BOLD) })
+    let muted = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(12.0, 0u8) })
+    let value = v.style(ui.Style { color: .Some(t.text), font: ui.Font.sized(13.0, 0u8) })
+    let label = v.style(ui.Style { color: .Some(t.muted), font: ui.Font.sized(11.0, 0u8) })
+    let row_idle = v.style(ui.Style {
+        bg: .None,
+        hover_bg: .Some(t.bg),
+        color: .Some(t.text),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 6.0),
+        font: ui.Font.sized(13.0, 0u8),
+    })
+    let row_on = v.style(ui.Style {
+        bg: .Some(t.accent),
+        hover_bg: .Some(t.accent),
+        pressed_bg: .Some(t.accent),
+        color: .Some(t.bg),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 6.0),
+        font: ui.Font.sized(13.0, 0u8),
+    })
+    let panel = v.style(ui.Style {
+        bg: .Some(t.surface),
+        radius: 10.0,
+        border_w: 1.0,
+        border: .Some(t.border),
+        pad: ui.Insets.all(8.0),
     })
     let idxs = visible(s.projects, s.filter)
-    v.col("root", ui.Box { gap: 10.0, pad: ui.Insets.all(16.0) }, |mut v| {
-        v.row("head", ui.Box { gap: 8.0 }, |mut v| {
-            v.text("root", s.root.clone(), title)
+    v.col("app", ui.Box { style: page, h: ui.Sizing.Fill, gap: 0.0 }, |mut v| {
+        v.row("bar", ui.Box { style: bar, pad: ui.Insets.xy(16.0, 10.0), gap: 12.0 }, |mut v| {
+            v.col("bar_left", ui.Box { gap: 1.0 }, |mut v| {
+                v.text("app_title", "Project Cockpit", title)
+                v.text("app_root", s.root.clone(), muted)
+            })
             v.button("choose", "Choose root", Msg.ChooseRoot)
             v.button("rescan", "Rescan", Msg.Rescan)
         })
-        v.field("filter", "Filter", s.filter.clone(), ui.FieldSpec {}, |move text| Msg.FilterChanged(text))
-        v.row("body", ui.Box { gap: 16.0, h: ui.Sizing.Fill }, |mut v| {
-            if idxs.is_empty() {
-                v.text("empty", empty_text(s.projects.len()), title)
-            } else {
-                v.scroll("list", ui.Box { w: ui.Sizing.Fixed { pt: 380.0 }, h: ui.Sizing.Fill, gap: 4.0 }, |mut v| {
-                    for k in 0..idxs.len() {
-                        let key = "row".clone()
-                        std.text.push_u64(mut key, k)
-                        let label = row_text(s.projects[idxs[k]], k == s.selected)
-                        v.button(key, label, Msg.Select(k))
-                    }
-                })
-            }
-            v.col("detail", ui.Box { gap: 6.0, h: ui.Sizing.Fill }, |mut v| {
+        v.row("body", ui.Box { gap: 14.0, h: ui.Sizing.Fill, pad: ui.Insets.all(14.0) }, |mut v| {
+            v.col("list_panel", ui.Box {
+                style: panel,
+                w: ui.Sizing.Fixed { pt: 340.0 },
+                h: ui.Sizing.Fill,
+                gap: 6.0,
+            }, |mut v| {
+                v.field("filter", "Filter", s.filter.clone(), ui.FieldSpec {}, |move text| Msg.FilterChanged(text))
+                if idxs.is_empty() {
+                    v.text("empty", empty_text(s.projects.len()), muted)
+                } else {
+                    v.scroll("list", ui.Box { h: ui.Sizing.Fill, gap: 2.0 }, |mut v| {
+                        for k in 0..idxs.len() {
+                            let key = "row".clone()
+                            std.text.push_u64(mut key, k)
+                            let text = row_label(s.projects[idxs[k]])
+                            let st = if k == s.selected { row_on } else { row_idle }
+                            v.button_styled(key, text, st, Msg.Select(k))
+                        }
+                    })
+                }
+            })
+            v.col("detail", ui.Box { gap: 10.0, h: ui.Sizing.Fill, pad: ui.Insets.xy(4.0, 2.0) }, |mut v| {
                 if s.selected < idxs.len() {
                     let p = s.projects[idxs[s.selected]]
-                    v.text("d_name", p.name.clone(), big)
-                    v.text("d_path", p.path.clone(), ui.StyleId.none())
-                    v.text("d_kinds", p.kind_text(), ui.StyleId.none())
+                    v.text("d_name", p.name.clone(), name)
+                    v.text("d_path", p.path.clone(), muted)
+                    v.row("d_kinds", ui.Box { gap: 8.0 }, |mut v| {
+                        v.text("d_kinds_l", "Kind", label)
+                        v.text("d_kinds_v", p.kind_text(), value)
+                    })
                     let branch = p.git_branch.clone()
                     let branch_text = match branch {
-                        .Some(name) => name.clone(),
+                        .Some(b) => b.clone(),
                         .None => "none".clone(),
                     }
-                    v.text("d_branch", line("Branch:", branch_text), ui.StyleId.none())
+                    v.row("d_branch", ui.Box { gap: 8.0 }, |mut v| {
+                        v.text("d_branch_l", "Branch", label)
+                        v.text("d_branch_v", branch_text, value)
+                    })
                     let changed = if p.modified_at.is_empty() { "unknown".clone() } else { p.modified_at.clone() }
-                    v.text("d_changed", line("Changed:", changed), ui.StyleId.none())
+                    v.row("d_changed", ui.Box { gap: 8.0 }, |mut v| {
+                        v.text("d_changed_l", "Changed", label)
+                        v.text("d_changed_v", changed, value)
+                    })
+                    v.text("d_run_t", "Run commands", label)
                     if p.run_cmds.is_empty() {
-                        v.text("d_run_none", "Run commands: none found", ui.StyleId.none())
+                        v.text("d_run_none", "none found", muted)
                     } else {
-                        v.text("d_run", "Run commands:", ui.StyleId.none())
                         for i in 0..p.run_cmds.len() {
                             let key = "d_cmd".clone()
                             std.text.push_u64(mut key, i)
-                            v.text(key, cmd_text(p.run_cmds[i]), ui.StyleId.none())
+                            v.text(key, cmd_text(p.run_cmds[i]), value)
                         }
                     }
-                    v.row("d_actions", ui.Box { gap: 8.0 }, |mut v| {
+                    v.row("d_actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(0.0, 6.0) }, |mut v| {
                         v.button("finder", "Finder", Msg.OpenFinder)
                         v.button("terminal", "Terminal", Msg.OpenTerminal)
                         if p.pinned {
@@ -225,13 +266,16 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                             v.button("pin", "Pin", Msg.TogglePin)
                         }
                     })
+                    v.text("d_notes_t", "Notes", label)
                     v.field("notes", "Notes", p.notes.clone(), ui.FieldSpec {}, |move text| Msg.NotesChanged(text))
                 } else {
-                    v.text("d_none", "Select a project.", ui.StyleId.none())
+                    v.text("d_none", "Select a project.", muted)
                 }
             })
         })
-        v.text("status", s.status.clone(), ui.StyleId.none())
+        v.row("status_bar", ui.Box { style: bar, pad: ui.Insets.xy(16.0, 8.0) }, |mut v| {
+            v.text("status", s.status.clone(), muted)
+        })
     })
     v.key(ui.KeyIn.Up, ui.Mods {}, Msg.Up)
     v.key(ui.KeyIn.Down, ui.Mods {}, Msg.Down)

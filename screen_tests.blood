@@ -55,14 +55,13 @@ test "clamp_selected stays inside the list" {
     assert clamp_selected(0, 4) == 0
 }
 
-test "row_text marks the selected row" {
+test "row_label shows the name, kinds and pin" {
     let p = test_project("/work/stockfish", "stockfish")
-    let chosen = row_text(p.clone(), true)
-    let plain = row_text(p.clone(), false)
-    assert chosen.starts_with("▸")
-    assert plain.starts_with("   ")
-    assert chosen.contains("stockfish")
-    assert chosen.contains("Node / Web")
+    assert row_label(p.clone()).starts_with("stockfish")
+    assert row_label(p.clone()).contains("Node / Web")
+    let pinned = p.clone()
+    pinned.pinned = true
+    assert row_label(pinned).starts_with("★")
 }
 
 test "empty_text tells the two empty cases apart" {
