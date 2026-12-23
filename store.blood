@@ -26,6 +26,14 @@ pub struct StoredProject {
     pub notes: str = "",
 }
 
+/// The pin and notes of a path the last scan did not find.
+@derive(std.Json, Eq)
+pub struct StoredFlags {
+    pub path: str,
+    pub pinned: bool,
+    pub notes: str,
+}
+
 /// The whole store file: settings and the last scan result.
 @derive(std.Json, Eq)
 pub struct StoreFile {
@@ -36,6 +44,8 @@ pub struct StoreFile {
     /// Folders the last scan could not read.
     pub skipped: u64 = 0,
     pub projects: Vec<StoredProject>,
+    /// Pins and notes waiting for their path to be scanned again.
+    pub kept: Vec<StoredFlags> = Vec.new(),
 }
 
 pub fn StoreFile.empty() -> StoreFile {
@@ -122,11 +132,25 @@ pub fn StoreFile.flags_for(s: StoreFile, path: str) -> (bool, str) {
             return (r.pinned, r.notes.clone())
         }
     }
+    for k in s.kept {
+        if k.path == path {
+            return (k.pinned, k.notes.clone())
+        }
+    }
     (false, "".clone())
 }
 
-/// The store after a scan. Pins and notes stay with their paths, and projects
-/// that vanished from disk are gone from the list.
+fn found(projects: Vec<StoredProject>, path: str) -> bool {
+    for r in projects {
+        if r.path == path {
+            return true
+        }
+    }
+    false
+}
+
+/// The store after a scan. Pins and notes stay with their paths. A project the
+/// scan did not find leaves the list, but its pin and notes are kept.
 pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFile {
     let root = r.root.clone()
     let projects: Vec<StoredProject> = Vec.new()
@@ -135,6 +159,17 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         let (pinned, notes) = prev.flags_for(p.path)
         projects.push(StoredProject.from_project(move p, pinned, move notes))
     }
+    let kept: Vec<StoredFlags> = Vec.new()
+    for k in prev.kept {
+        if !found(projects, k.path) {
+            kept.push(k.clone())
+        }
+    }
+    for old in prev.projects {
+        if (old.pinned || !old.notes.is_empty()) && !found(projects, old.path) {
+            kept.push(StoredFlags { path: old.path.clone(), pinned: old.pinned, notes: old.notes.clone() })
+        }
+    }
     StoreFile {
         version: STORE_VERSION,
         root: root,
@@ -142,6 +177,7 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         last_scan_at: at.clone(),
         skipped: r.skipped,
         projects: projects,
+        kept: kept,
     }
 }
 
@@ -150,6 +186,32 @@ pub fn load(path: str) -> StoreFile needs { std.sys.Fs } {
     let text = try { Option.Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
     let .Some(json) = text else { return StoreFile.empty() }
     try { std.json.decode<StoreFile>(json)? } catch { _ => StoreFile.empty() }
+}
+
+/// Copy a store file that cannot be decoded to a free `.bad` name, so the next
+/// save does not destroy it. Gives the copy's path when one was made.
+pub fn preserve_broken(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text = try { Option.Some(std.sys.Fs.read_text(path)?) } catch { _ => .None }
+    let .Some(json) = text else { return .None }
+    let good = try { let _s = std.json.decode<StoreFile>(json)?; true } catch { _ => false }
+    if good {
+        return .None
+    }
+    let base = path.clone()
+    base.push(".bad")
+    let copy = base.clone()
+    let n: u64 = 0
+    loop {
+        let taken = try { std.sys.Fs.exists(copy)? } catch { _ => false }
+        if !taken {
+            break
+        }
+        n = n + 1
+        copy = base.clone()
+        copy.push(".")
+        std.text.push_u64(mut copy, n)
+    }
+    try { std.sys.write_text(copy, json)?; Option.Some(copy.clone()) } catch { _ => .None }
 }
 
 /// Write the store file, so a half-written file never replaces a good one.

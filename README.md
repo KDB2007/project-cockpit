@@ -33,7 +33,10 @@ Written in Blood 0.0.19, with the `ui` packages.
 ```
 
 One JSON file holds the root folder, the last scan result, and your pins and
-notes. A rescan replaces the project list and keeps pins and notes by path.
+notes. A rescan replaces the project list and keeps pins and notes by path,
+also for folders it does not find, such as after choosing another root. If the
+file cannot be read as valid data, the app copies it to `cockpit.json.bad` (or
+`.bad.1` and so on) before writing a new one.
 
 ## Scan rules
 

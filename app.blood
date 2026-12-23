@@ -148,6 +148,7 @@ fn pos_of(idxs: Vec<u64>, pidx: u64) -> Option<u64> {
 }
 
 pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs } {
+    let broken = preserve_broken(path)
     let store = load(path)
     let projects: Vec<Project> = Vec.new()
     let saved = store.projects.clone()
@@ -165,6 +166,9 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs } {
         status: "".clone(),
     }
     s.rescan()
+    if broken is .Some(copy) {
+        s.status = line("The store file was unreadable. A copy is at", copy)
+    }
     s
 }
 

@@ -165,3 +165,59 @@ test "kind codes round trip" {
     assert Kind.from_code(Kind.Git.code()) == .Some(Kind.Git)
     assert Kind.from_code("cobol").is_none()
 }
+
+test "pins and notes survive a change of root and back" {
+    provide { std.sys.MemFs } {
+        let elsewhere = sample_store().after_scan(sample_scan(), "")
+        assert elsewhere.projects.len() == 1
+        assert elsewhere.kept.len() == 1
+
+        save("/data/cockpit.json", elsewhere)?
+        let projects: Vec<Project> = Vec.new()
+        projects.push(Project {
+            path: "/work/TACT Platform",
+            name: "TACT Platform",
+            kinds: Vec.new(),
+            run_cmds: Vec.new(),
+        })
+        let scan_result = ScanResult { root: "/work", projects: projects, skipped: 0, truncated: false }
+        let back = load("/data/cockpit.json").after_scan(scan_result, "")
+        assert back.projects[0].pinned
+        assert back.projects[0].notes == "client work"
+        assert back.kept.is_empty()
+    }
+}
+
+test "a store file without the kept list still loads" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.write_text("/data/cockpit.json", "{\"version\":1,\"root\":\"/work\",\"depth\":3,\"last_scan_at\":\"\",\"projects\":[{\"path\":\"/work/x\",\"name\":\"x\",\"kinds\":[\"git\"],\"run_cmds\":[],\"pinned\":true,\"notes\":\"n\"}]}")?
+        let got = load("/data/cockpit.json")
+        assert got.projects.len() == 1
+        assert got.projects[0].notes == "n"
+        assert got.kept.is_empty()
+    }
+}
+
+test "preserve_broken copies an unreadable store aside" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        assert preserve_broken("/data/cockpit.json").is_none()
+
+        std.sys.write_text("/data/cockpit.json", "{ first")?
+        assert preserve_broken("/data/cockpit.json") == .Some("/data/cockpit.json.bad".clone())
+
+        std.sys.write_text("/data/cockpit.json", "{ second")?
+        assert preserve_broken("/data/cockpit.json") == .Some("/data/cockpit.json.bad.1".clone())
+        assert std.sys.Fs.read_text("/data/cockpit.json.bad")? == "{ first"
+        assert std.sys.Fs.read_text("/data/cockpit.json.bad.1")? == "{ second"
+    }
+}
+
+test "preserve_broken leaves a good store alone" {
+    provide { std.sys.MemFs } {
+        save("/data/cockpit.json", sample_store())?
+        assert preserve_broken("/data/cockpit.json").is_none()
+        assert !std.sys.Fs.exists("/data/cockpit.json.bad")?
+    }
+}
