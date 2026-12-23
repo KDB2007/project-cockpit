@@ -1,159 +1,217 @@
 # Project Cockpit
 
-One native macOS window that lists every project folder under a root folder.
-For each project it shows the kind, the git branch, the last change date and
-the run commands found in config files. It opens a folder in Finder or in
-Terminal.
+**All your coding projects in one window.**
 
-Written in Blood 0.0.19, with the `ui` packages.
+If you have dozens of project folders, it is easy to forget what each one is,
+which one you were working on, and whether you ever saved your latest changes.
+Project Cockpit looks through one folder on your Mac and shows you all of them,
+so you can see where you stand and get back to work in one click.
+
+Everything stays on your Mac. There is no account, no sign-up and no tracking.
+The app only goes online when you ask it to, for example to send your work to
+GitHub.
+
+## What you can do with it
+
+- **See every project** and what it is built with.
+- **Pick up where you left off.** The app shows the project you worked on last
+  and reopens it with one button.
+- **Find unsaved work** before you lose it.
+- **See how much you have been coding** on a simple chart.
+- **Open a project** in your code editor, in Terminal or in Finder.
+- **Start a project** without remembering the command for it.
+- **Keep notes** on a project and pin the ones you care about.
 
 ## Install
 
-For Macs with Apple silicon (M1 or later) on macOS 15 or later.
+You need a Mac with an Apple chip (M1 or newer) running macOS 15 or later. To
+check, open the Apple menu and choose **About This Mac**.
 
-1. Download the `.dmg` from the
+1. Download the file ending in `.dmg` from the
    [latest release](https://github.com/KDB2007/project-cockpit/releases/latest).
-2. Open it and drag **Project Cockpit** onto **Applications**.
-3. Open the app. macOS says it cannot verify it, because it is not notarised by
-   Apple. Press **Done**, not **Move to Bin**.
-4. Go to **System Settings > Privacy & Security**, scroll down and press
-   **Open Anyway** next to the Project Cockpit message. Confirm with your
-   password. You only do this once.
-5. Choose the folder that holds your projects.
+2. Open the downloaded file.
+3. Drag **Project Cockpit** onto the **Applications** folder.
 
-If there is no **Open Anyway** button, run this in Terminal and open the app
-again:
+### Opening it the first time
+
+macOS will warn you that it cannot check the app. This happens because the app
+is not registered with Apple, which costs money every year. You only need to do
+this once:
+
+1. Open **Project Cockpit**. When the warning appears, press **Done**. Do not
+   press **Move to Bin**.
+2. Open **System Settings** and choose **Privacy & Security**.
+3. Scroll down until you see a message about Project Cockpit, and press
+   **Open Anyway**.
+4. Type your Mac password to confirm.
+
+<details>
+<summary>There is no "Open Anyway" button</summary>
+
+Open the **Terminal** app, paste this line, press Return, then open Project
+Cockpit again:
 
 ```sh
 xattr -dr com.apple.quarantine "/Applications/Project Cockpit.app"
 ```
 
-The git features need Apple's command line tools. If macOS offers to install
-them, accept, or run `xcode-select --install`.
+</details>
 
-## Build and run
+### Questions your Mac may ask
+
+| The question | Why it asks | What to answer |
+|---|---|---|
+| Can Project Cockpit access a folder? | To find your projects | Allow |
+| Can Project Cockpit control Terminal? | To start your projects for you | Allow |
+| Install the command line developer tools? | These include Git, which tracks your changes | Install |
+
+## Getting started
+
+When you first open the app, press **Choose folder** and pick the folder where
+you keep your code. The app looks up to three folders deep inside it.
+
+You can choose a different folder later under **Settings**.
+
+## The home screen
+
+**The four numbers at the top**
+
+| Number | What it means |
+|---|---|
+| Projects | How many projects were found |
+| Active in 30 days | How many you worked on in the last month |
+| With run commands | How many the app knows how to start |
+| Unsaved work | How many have changes that are not saved or not uploaded. Click it to see them. |
+
+**Pick up where you left off** shows your most recent project, with the last
+thing you saved and your note. **Resume** opens it in your editor and starts it.
+The line under the button tells you exactly what it will do.
+
+**Your projects** lists four of them, with pinned ones first. Click one to see
+more, or **View all** for the full list.
+
+**Your commits** is a chart of your progress. A *commit* is one saved step in
+your work. Each bar is a slice of time, and the newest is white. Use **1D** to
+**1Y** to look back a day, a week, a month, three months or a year.
+
+> Orange always means one thing: there is work here that could be lost.
+
+## Looking inside a project
+
+Click any project to open a panel with three tabs.
+
+### Overview
+
+Where the project lives, what it is built with and when you last worked on it.
+From here you can open it, pin it, write a note, copy its location or visit its
+page on GitHub.
+
+### Git
+
+*Git* is the tool that keeps the history of your code. This tab appears for
+projects that use it.
+
+You can see which files you have changed, your last five saved steps, and any
+that exist online but not on your Mac.
+
+| Button | What it does |
+|---|---|
+| Fetch | Checks online for anything new. Your files do not change. |
+| Pull | Brings the new work onto your Mac. |
+| Push | Uploads your work. You press twice, so it cannot happen by accident. |
+| Refresh | Reads the project again after one of the above finishes. |
+
+These open a Terminal window so you can see what happens.
+
+Sometimes your Mac and GitHub each have changes the other does not. The app
+then hides **Pull** and **Push** and tells you, because someone needs to decide
+how to combine them.
+
+### Run
+
+The commands found in the project, such as starting, building or testing it.
+Press **Run** and it happens in a Terminal window.
+
+> Running a project runs its code. Only run projects you trust.
+
+## Keyboard shortcuts
+
+| Keys | What happens |
+|---|---|
+| ⌘K | Search |
+| ↑ ↓ | Move between projects |
+| Return | Open the selected project in Terminal |
+| Esc | Close the panel |
+
+## Settings
+
+- **Scan root:** the folder the app looks in.
+- **Editor:** which app opens your code, such as VS Code or Cursor.
+- **Your commits:** the chart counts your own work, using the email Git knows
+  you by. If you use other email addresses, add them here and press **Rescan**.
+
+## Common questions
+
+**A project is missing.** It may be more than three folders deep, or the app may
+not recognise what kind of project it is. Press **Rescan** after adding new
+ones.
+
+**The numbers look old.** Press **Rescan**. To check what is new online, use
+**Fetch** inside that project.
+
+**The chart is empty.** Git may not know your email yet. Add it under
+**Settings**, then press **Rescan**.
+
+**Does it change my projects?** No. It only reads them. Things change only when
+you press **Run**, **Resume**, **Pull** or **Push**, or open a project in another
+app.
+
+**Where are my notes kept?** In one file on your Mac:
+`~/Library/Application Support/ProjectCockpit/cockpit.json`. Keep a copy of it
+if your notes matter to you. If the file is ever damaged, the app saves a copy
+of it ending in `.bad` before starting a new one.
+
+**Is there a Windows version?** Not yet. It is planned.
+
+---
+
+## For developers
+
+The app is written in Blood 0.0.19 with its `ui` packages.
 
 ```sh
-~/.blood/bin/blood build cockpit.main -o ./cockpit
-./cockpit
+~/.blood/bin/blood build cockpit.main -o ./cockpit   # build
+./cockpit                                            # run
+~/.blood/bin/blood check                             # check types
+~/.blood/bin/blood test                              # run tests
+sh packaging/package.sh                              # make the .app and .dmg in dist/
 ```
 
-## Use
+### How scanning works
 
-The home page shows four counts, four projects (pinned first, then the newest)
-and a chart of your commits over time.
+- A folder counts as a project when it has `.git`, `package.json`, `Cargo.toml`,
+  `go.mod`, `package.blood`, `pyproject.toml`, `requirements.txt`, `setup.py`,
+  `Package.swift`, `*.xcodeproj`, `deno.json` or `bun.lockb`.
+- These folders are never searched: `node_modules`, `.git`, `target`, `build`,
+  `dist`, `.next`, `.venv`, `venv`, `Pods`, `DerivedData`.
+- It stops at 500 projects, and counts folders it cannot read as skipped.
+- "Last worked on" is your latest commit or unsaved edit, or else the newest
+  file.
 
-**Pick up where you left off** shows the project you worked on last, with its
-git status, last commit and your note. **Resume** opens it in your editor and
-runs its `dev`, `start` or first command.
-
-"Worked on" means your latest commit or uncommitted edit, or the newest file
-when a project has neither. "Active", the card order and the Activity page use
-the same date.
-
-The chart counts commits of the last year on any local branch, by the emails and
-names git is configured with. Add other emails under Settings, then Rescan.
-
-- **Search** narrows the projects by name or path, ignoring case.
-- Click a card to open its details panel. **View all** lists every project, as a grid or a
-  list, with All, Pinned and Recent filters.
-- The details panel has three tabs:
-  - **Overview:** notes, pin, editor, Terminal, Finder, **Copy path** and
-    **Open on GitHub**.
-  - **Git:** changed files, the last five commits (marked when not pushed),
-    what the remote has that you lack, and **Fetch**, **Pull** and **Push**.
-    Pull only fast-forwards, Push asks twice and never forces, and both are
-    hidden when the two histories have split. They run in Terminal; press
-    **Refresh** afterwards.
-  - **Run:** every command found, including build and test.
-- **Run** in the details panel starts that command in a new Terminal window.
-  The first time, macOS asks whether Cockpit may control Terminal. Only
-  commands made of plain characters are run, and npm scripts use pnpm, yarn or
-  bun when the folder has that lock file.
-- The editor button opens the folder in VS Code, Cursor or another installed
-  editor. Pick one under Settings.
-- **Terminal** or **Enter** opens Terminal at the selected folder.
-- The panel also has notes, pin, Finder and the git status.
-- **Unsaved work** counts repositories with uncommitted or unpushed work.
-  Click it to list them. Git is read after the window opens, and again on
-  **Rescan**. It does not fetch, so "behind" is as of your last fetch.
-- **1D** to **1Y** set the range of the chart.
-- **Up** and **Down** move the selection, **⌘K** opens search, **Esc** closes a
-  panel.
-- **Rescan** scans the root folder again. **Choose root** is under Settings.
-
-A project is shown as Active when its folder changed in the last 30 days.
-
-## The Mac app
-
-```bash
-sh packaging/package.sh
-```
-
-This makes `dist/Project Cockpit.app` and `dist/ProjectCockpit-0.1.0.dmg`. Open
-the DMG and drag the app to Applications. It needs an Apple silicon Mac on
-macOS 15 or later.
-
-The app is signed only on the Mac that builds it and is not notarised. See
-[Install](#install) for how to open a downloaded copy.
-
-## Fonts
-
-The app uses Geist and Geist Mono from `fonts/` (SIL Open Font License, see
-`fonts/OFL.txt`). It looks in `./fonts`, then beside the program, then in
-`~/Library/Application Support/ProjectCockpit/fonts`. Without them it uses the
-system fonts.
-
-## Where the data lives
-
-```
-~/Library/Application Support/ProjectCockpit/cockpit.json
-```
-
-One JSON file holds the root folder, the last scan result, and your pins and
-notes. A rescan replaces the project list and keeps pins and notes by path,
-also for folders it does not find, such as after choosing another root. If the
-file cannot be read as valid data, the app copies it to `cockpit.json.bad` (or
-`.bad.1` and so on) before writing a new one.
-
-## Scan rules
-
-- Root folder depth 0, then 3 levels below it.
-- Never walks `node_modules`, `.git`, `target`, `build`, `dist`, `.next`,
-  `.venv`, `venv`, `Pods`, `DerivedData`.
-- A folder is a project when it holds a marker: `.git`, `package.json`,
-  `Cargo.toml`, `go.mod`, `package.blood`, `pyproject.toml`,
-  `requirements.txt`, `setup.py`, `Package.swift`, `*.xcodeproj`, `deno.json`
-  or `bun.lockb`.
-- Stops at 500 projects and counts folders it cannot read as "skipped".
-
-## Tests
-
-```sh
-~/.blood/bin/blood check
-~/.blood/bin/blood test
-```
-
-The tests use `MemFs`, so they never touch your files.
-
-## Files
+### Files
 
 | File | What it holds |
 |---|---|
-| `main.blood` | the entry point: provides services and runs the window |
-| `app.blood` | state, messages and the update handler |
-| `draw.blood` | styles, pages and panels |
-| `art.blood` | canvas drawings: the chart, the pulse line, the mark |
-| `fonts.blood` | finds the Geist files and picks the faces |
-| `insights.blood` | the counts behind the home page |
-| `screen.blood` | filter and selection helpers |
-| `model.blood` | `Project`, `Kind`, `RunCmd`, `ScanResult` |
-| `scan.blood` | folder walk, marker detection, parsing |
-| `store.blood` | the JSON file: save, load, pins and notes |
-| `actions.blood` | Finder, Terminal and the folder picker |
-| `launch.blood` | run commands and editors |
-| `git.blood` | git status and the last commit |
-| `repo.blood` | what the Git tab shows |
-| `commits.blood` | which commits are yours, counted over time |
+| `main.blood` | starts the app and runs the window |
+| `app.blood` | the app's state and what each action does |
+| `draw.blood`, `art.blood` | how the screens look |
+| `scan.blood` | finds projects and their commands |
+| `store.blood` | saves and loads your data |
+| `git.blood`, `repo.blood`, `commits.blood` | everything read from Git |
 | `activity.blood` | when you last worked on each project |
-| `*_tests.blood` | tests for scan, store and screen |
+| `actions.blood`, `launch.blood` | Finder, Terminal, editors and running commands |
+| `fonts.blood`, `insights.blood`, `screen.blood`, `model.blood` | smaller helpers |
+| `*_tests.blood` | tests |
+
+The app uses the Geist fonts in `fonts/`, under the SIL Open Font License (see
+`fonts/OFL.txt`).
