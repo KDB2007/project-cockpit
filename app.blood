@@ -438,60 +438,60 @@ fn section_link<Msg>(mut v: ui.View<Msg>, key: str, text: str, link: str, st: ui
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let bg = ui.Color.from_rgb(0x030304u32, 1.0)
-    let bg_top = ui.Color.from_rgb(0x0b0508u32, 1.0)
-    let glass_top = ui.Color.from_rgb(0x1e1e25u32, 1.0)
-    let glass_bot = ui.Color.from_rgb(0x0b0b0fu32, 1.0)
-    let lifted_top = ui.Color.from_rgb(0x2a1418u32, 1.0)
-    let lifted_bot = ui.Color.from_rgb(0x110c0eu32, 1.0)
-    let glow_off = ui.Color.from_rgb(0xe51b32u32, 0.0)
-    let glow_on = ui.Color.from_rgb(0xe51b32u32, 0.20)
-    let silver = ui.Color.from_rgb(0xd2d2e1u32, 0.13)
-    let silver_soft = ui.Color.from_rgb(0xd2d2e1u32, 0.07)
+    let glass_top = ui.Color.from_rgb(0x0f0f12u32, 1.0)
+    let glass_bot = ui.Color.from_rgb(0x09090bu32, 1.0)
+    let lifted_top = ui.Color.from_rgb(0x141014u32, 1.0)
+    let lifted_bot = ui.Color.from_rgb(0x0b0b0du32, 1.0)
+    let glow_off = ui.Color.from_rgb(0xff193cu32, 0.0)
+    let glow_on = ui.Color.from_rgb(0xff193cu32, 0.07)
+    let silver = ui.Color.from_rgb(0xd2d7e1u32, 0.18)
+    let silver_soft = ui.Color.from_rgb(0xd2d7e1u32, 0.09)
     let ink = ui.Color.from_rgb(0xf5f5f7u32, 1.0)
-    let silver_text = ui.Color.from_rgb(0xa4a4aeu32, 1.0)
-    let muted = ui.Color.from_rgb(0x686872u32, 1.0)
-    let crimson = ui.Color.from_rgb(0xe51b32u32, 1.0)
-    let deep_crimson = ui.Color.from_rgb(0x850d20u32, 1.0)
+    let silver_text = ui.Color.from_rgb(0xa3a3adu32, 1.0)
+    let muted = ui.Color.from_rgb(0x777781u32, 1.0)
+    let crimson = ui.Color.from_rgb(0xc8102eu32, 1.0)
+    let neon = ui.Color.from_rgb(0xff2948u32, 1.0)
+    let deep_crimson = ui.Color.from_rgb(0x780d20u32, 1.0)
+    let ruby = ui.Color.from_rgb(0x460914u32, 1.0)
     let green = ui.Color.from_rgb(0x4a9a6cu32, 1.0)
 
     let page = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: bg_top, to: bg, vertical: true }),
         bg: .Some(bg),
     })
     let st_shell = v.style(ui.Style { bg: .Some(bg), radius: 0.0 })
     let st_glass = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: glass_top, to: glass_bot, vertical: true }),
         bg: .Some(glass_bot),
-        radius: 16.0,
+        radius: 12.0,
         border_w: 1.0,
         border: .Some(silver),
         pad: ui.Insets.all(18.0),
-        shadow_blur: 24.0,
-        shadow_dy: 8.0,
-        shadow_alpha: 0.55,
+        shadow_blur: 18.0,
+        shadow_dy: 6.0,
+        shadow_alpha: 0.35,
     })
     let st_glass_flat = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: glass_top, to: glass_bot, vertical: true }),
         bg: .Some(glass_bot),
-        radius: 16.0,
+        radius: 12.0,
         border_w: 1.0,
         border: .Some(silver),
         pad: ui.Insets.all(16.0),
-        shadow_blur: 18.0,
-        shadow_dy: 6.0,
-        shadow_alpha: 0.45,
-        hover_bg: .Some(ui.Color.from_rgb(0x1c1c22u32, 1.0)),
+        shadow_blur: 14.0,
+        shadow_dy: 4.0,
+        shadow_alpha: 0.3,
+        hover_bg: .Some(ui.Color.from_rgb(0x131316u32, 1.0)),
     })
     let st_glass_on = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: lifted_top, to: lifted_bot, vertical: true }),
         bg: .Some(lifted_bot),
-        radius: 16.0,
+        radius: 12.0,
         border_w: 1.0,
-        border: .Some(crimson.with_alpha(0.95)),
+        border: .Some(crimson.with_alpha(0.55)),
         pad: ui.Insets.all(16.0),
-        shadow_blur: 44.0,
-        shadow_dy: 4.0,
-        shadow_alpha: 0.6,
+        shadow_blur: 24.0,
+        shadow_dy: 2.0,
+        shadow_alpha: 0.3,
     })
     let eyebrow = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(9.5, ui.FACE_BOLD) })
     let head = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(32.0, ui.FACE_BOLD) })
@@ -500,24 +500,24 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let card_name = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD) })
     let small = v.style(ui.Style { color: .Some(silver_text), font: ui.Font.sized(11.5, 0u8) })
     let tiny = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(10.5, 0u8) })
-    let value = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(12.5, 0u8) })
+    let value = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xe7e7ebu32, 1.0)), font: ui.Font.sized(12.5, 0u8) })
     let mono = v.style(ui.Style { color: .Some(silver_text), font: ui.Font.sized(11.5, ui.FACE_MONO) })
     let stat_num = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(26.0, ui.FACE_BOLD) })
     let section_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
     let st_pin = v.style(ui.Style { color: .Some(crimson), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD) })
     let st_branch = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(10.5, ui.FACE_MONO) })
     let tile = v.style(ui.Style {
-        radius: 13.0,
-        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x2a2a31u32, 1.0), to: ui.Color.from_rgb(0x0e0e12u32, 1.0), vertical: true }),
+        radius: 10.0,
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x1a1a1fu32, 1.0), to: ui.Color.from_rgb(0x0b0b0eu32, 1.0), vertical: true }),
         border_w: 1.0,
         border: .Some(silver),
         corners: ui.CornerShape.Rounded,
     })
     let tile_on = v.style(ui.Style {
-        radius: 13.0,
-        gradient: .Some(ui.Gradient { from: deep_crimson, to: ui.Color.from_rgb(0x1a0409u32, 1.0), vertical: true }),
+        radius: 10.0,
+        gradient: .Some(ui.Gradient { from: ruby, to: ui.Color.from_rgb(0x0d0609u32, 1.0), vertical: true }),
         border_w: 1.0,
-        border: .Some(crimson.with_alpha(0.6)),
+        border: .Some(crimson.with_alpha(0.40)),
         corners: ui.CornerShape.Rounded,
     })
     let letter = v.style(ui.Style {
@@ -528,12 +528,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let dot_on = v.style(ui.Style { bg: .Some(green), corners: ui.CornerShape.Circle })
     let dot_off = v.style(ui.Style { bg: .Some(muted), corners: ui.CornerShape.Circle })
     let chip_on = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: deep_crimson, to: ui.Color.from_rgb(0x3a060fu32, 1.0), vertical: true }),
-        bg: .Some(deep_crimson),
+        gradient: .Some(ui.Gradient { from: ruby, to: ui.Color.from_rgb(0x12060au32, 1.0), vertical: true }),
+        bg: .Some(ruby),
         color: .Some(ink),
         radius: 999.0,
         border_w: 1.0,
-        border: .Some(crimson.with_alpha(0.55)),
+        border: .Some(crimson.with_alpha(0.45)),
         pad: ui.Insets.xy(14.0, 7.0),
         font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD),
     })
@@ -548,56 +548,59 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         font: ui.Font.sized(11.5, ui.FACE_SEMIBOLD),
     })
     let glossy_btn = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x1b1b21u32, 1.0), to: ui.Color.from_rgb(0x0c0c10u32, 1.0), vertical: true }),
-        bg: .Some(ui.Color.from_rgb(0x14141au32, 1.0)),
-        hover_bg: .Some(ui.Color.from_rgb(0x23232bu32, 1.0)),
-        pressed_bg: .Some(ui.Color.from_rgb(0x101015u32, 1.0)),
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x16161au32, 1.0), to: ui.Color.from_rgb(0x0a0a0cu32, 1.0), vertical: true }),
+        bg: .Some(ui.Color.from_rgb(0x101013u32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x1b1b20u32, 1.0)),
+        pressed_bg: .Some(ui.Color.from_rgb(0x0d0d10u32, 1.0)),
         color: .Some(ink),
-        radius: 10.0,
+        radius: 8.0,
         border_w: 1.0,
         border: .Some(silver),
-        hover_border: .Some(crimson.with_alpha(0.45)),
+        hover_border: .Some(crimson.with_alpha(0.40)),
         pad: ui.Insets.xy(14.0, 8.0),
         font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
     })
     let primary_btn = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: crimson, to: ui.Color.from_rgb(0xa4112au32, 1.0), vertical: true }),
-        bg: .Some(crimson),
-        hover_bg: .Some(ui.Color.from_rgb(0xf22a41u32, 1.0)),
-        pressed_bg: .Some(ui.Color.from_rgb(0xc41529u32, 1.0)),
-        color: .Some(ui.Color.from_rgb(0xfff5f6u32, 1.0)),
-        radius: 10.0,
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x2a0a12u32, 1.0), to: ui.Color.from_rgb(0x10070au32, 1.0), vertical: true }),
+        bg: .Some(ui.Color.from_rgb(0x1a080du32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x3a0b17u32, 1.0)),
+        pressed_bg: .Some(ui.Color.from_rgb(0x220810u32, 1.0)),
+        color: .Some(ink),
+        radius: 8.0,
+        border_w: 1.0,
+        border: .Some(crimson.with_alpha(0.55)),
+        hover_border: .Some(neon.with_alpha(0.7)),
         pad: ui.Insets.xy(16.0, 8.0),
         font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD),
-        shadow_blur: 16.0,
-        shadow_alpha: 0.35,
+        shadow_blur: 14.0,
+        shadow_alpha: 0.22,
     })
     let nav_on = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: deep_crimson.with_alpha(0.85), to: ui.Color.from_rgb(0x1a0409u32, 0.0), vertical: false }),
-        bg: .Some(ui.Color.from_rgb(0x2a0710u32, 1.0)),
-        hover_bg: .Some(ui.Color.from_rgb(0x350a14u32, 1.0)),
+        gradient: .Some(ui.Gradient { from: ui.Color.from_rgb(0x2a0a12u32, 0.85), to: ui.Color.from_rgb(0x0b0b0du32, 0.0), vertical: false }),
+        bg: .Some(ui.Color.from_rgb(0x0b0b0du32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x1a0a0fu32, 1.0)),
         color: .Some(ink),
-        radius: 10.0,
+        radius: 8.0,
         pad: ui.Insets.xy(12.0, 9.0),
         font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
     })
     let nav_off = v.style(ui.Style {
         bg: .Some(ui.Color.from_rgb(0x000000u32, 0.0)),
-        hover_bg: .Some(ui.Color.from_rgb(0x121216u32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x0e0e11u32, 1.0)),
         color: .Some(silver_text),
-        radius: 10.0,
+        radius: 8.0,
         pad: ui.Insets.xy(12.0, 9.0),
         font: ui.Font.sized(12.5, 0u8),
     })
     let nav_bar = v.style(ui.Style {
         bg: .Some(crimson),
         radius: 999.0,
-        shadow_blur: 10.0,
-        shadow_alpha: 0.6,
+        shadow_blur: 8.0,
+        shadow_alpha: 0.45,
     })
     let link_btn = v.style(ui.Style {
         bg: .Some(ui.Color.from_rgb(0x000000u32, 0.0)),
-        hover_bg: .Some(ui.Color.from_rgb(0x17171bu32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x121215u32, 1.0)),
         color: .Some(silver_text),
         radius: 8.0,
         pad: ui.Insets.xy(10.0, 5.0),
@@ -609,9 +612,9 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let row_off = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: glass_top, to: glass_bot, vertical: true }),
         bg: .Some(glass_bot),
-        hover_bg: .Some(ui.Color.from_rgb(0x1c1c22u32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x131316u32, 1.0)),
         color: .Some(ink),
-        radius: 10.0,
+        radius: 9.0,
         border_w: 1.0,
         border: .Some(silver_soft),
         pad: ui.Insets.xy(13.0, 10.0),
@@ -620,12 +623,12 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let row_on = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: lifted_top, to: lifted_bot, vertical: true }),
         bg: .Some(lifted_bot),
-        hover_bg: .Some(ui.Color.from_rgb(0x23232bu32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x1b1216u32, 1.0)),
         pressed_bg: .Some(lifted_bot),
         color: .Some(ink),
-        radius: 10.0,
+        radius: 9.0,
         border_w: 1.0,
-        border: .Some(crimson.with_alpha(0.75)),
+        border: .Some(crimson.with_alpha(0.55)),
         pad: ui.Insets.xy(13.0, 10.0),
         font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
     })
@@ -703,8 +706,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                     v.text("rail_hint", "⌘K to search", tiny)
                 })
                 v.stack("main", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }, |mut v| {
-                    v.row("haze", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 360.0 }, justify: ui.Justify.End }, |mut v| {
-                        v.rect("glow", ui.Box { style: st_haze, w: ui.Sizing.Fixed { pt: 760.0 }, h: ui.Sizing.Fill })
+                    v.row("haze", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 240.0 }, justify: ui.Justify.End }, |mut v| {
+                        v.rect("glow", ui.Box { style: st_haze, w: ui.Sizing.Fixed { pt: 420.0 }, h: ui.Sizing.Fill })
                     })
                     v.col("main_c", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }, |mut v| {
                     v.col("header", ui.Box { pad: ui.Insets.xy(28.0, 22.0), gap: 5.0 }, |mut v| {
