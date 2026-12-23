@@ -16,6 +16,7 @@ pub enum Msg {
     SetMode(u8),
     SetLayout(u8),
     GoPage(u8),
+    GoProjects(u8),
     PaletteOpen,
     PaletteClose,
     PaletteChanged(str),
@@ -308,7 +309,9 @@ fn kind_count(s: State, k: Kind) -> u64 {
 }
 
 fn stat_card<Msg>(mut v: ui.View<Msg>, key: str, title: str, num: str, st_card: ui.StyleId, st_num: ui.StyleId, st_lab: ui.StyleId) {
-    v.col(key, ui.Box { style: st_card, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 88.0 }, gap: 6.0, justify: ui.Justify.Center }, |mut v| {
+    let st_line = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xd2d2e1u32, 0.10)), radius: 999.0 })
+    v.col(key, ui.Box { style: st_card, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 96.0 }, gap: 10.0, justify: ui.Justify.Center }, |mut v| {
+        v.rect("tline", ui.Box { style: st_line, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 } })
         v.text("l", title, st_lab)
         v.text("v", num, st_num)
     })
@@ -341,7 +344,10 @@ fn project_card<Msg>(
     let dot = if p.run_cmds.is_empty() { st_dot_off } else { st_dot_on }
     let st = if picked { st_card_on } else { st_card }
     let st_pin = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0xe51b32u32, 1.0)), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD) })
+    let st_chev = v.style(ui.Style { color: .Some(ui.Color.from_rgb(0x8a8a96u32, 1.0)), font: ui.Font.sized(15.0, 0u8) })
+    let st_line = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0xd2d2e1u32, 0.08)), radius: 999.0 })
     v.col(key, ui.Box { style: st, w: ui.Sizing.Fill, h: ui.Sizing.Hug, gap: 12.0 }, |mut v| {
+        v.rect("tline", ui.Box { style: st_line, w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 1.0 } })
         v.row("head", ui.Box { gap: 12.0, align: ui.Align.Center }, |mut v| {
             v.col("tile", ui.Box {
                 style: st_tile,
@@ -356,6 +362,7 @@ fn project_card<Msg>(
                 v.text("kinds", p.kind_text(), st_small)
             })
             v.text("date", date_text(p), st_tiny)
+            v.text("chev", "›", st_chev)
         })
         v.row("foot", ui.Box { gap: 7.0, align: ui.Align.Center }, |mut v| {
             v.rect("dot", ui.Box { style: dot, w: ui.Sizing.Fixed { pt: 7.0 }, h: ui.Sizing.Fixed { pt: 7.0 } })
@@ -409,18 +416,35 @@ fn meta_row<Msg>(mut v: ui.View<Msg>, key: str, k: str, val: str, st_k: ui.Style
     })
 }
 
-fn nav_item<Msg>(mut v: ui.View<Msg>, key: str, text: str, picked: bool, st_on: ui.StyleId, st_off: ui.StyleId, move msg: Msg) {
+fn nav_item<Msg>(mut v: ui.View<Msg>, key: str, text: str, picked: bool, st_on: ui.StyleId, st_off: ui.StyleId, st_bar: ui.StyleId, move msg: Msg) {
     let st = if picked { st_on } else { st_off }
-    v.button_box(key, text, ui.Sizing.Fill, ui.Sizing.Hug, st, move msg)
+    v.row(key, ui.Box { gap: 0.0, w: ui.Sizing.Fill, align: ui.Align.Center }, |mut v| {
+        if picked {
+            v.rect("bar", ui.Box { style: st_bar, w: ui.Sizing.Fixed { pt: 3.0 }, h: ui.Sizing.Fixed { pt: 16.0 } })
+        } else {
+            v.spacer("bar", ui.Sizing.Fixed { pt: 3.0 }, ui.Sizing.Fixed { pt: 16.0 })
+        }
+        v.button_box("b", text, ui.Sizing.Fill, ui.Sizing.Hug, st, move msg)
+    })
+}
+
+fn section_link<Msg>(mut v: ui.View<Msg>, key: str, text: str, link: str, st: ui.StyleId, st_btn: ui.StyleId, move msg: Msg) {
+    v.row(key, ui.Box { gap: 10.0, align: ui.Align.Center, w: ui.Sizing.Fill }, |mut v| {
+        v.text("t", text, st)
+        v.spacer("sp", ui.Sizing.Fill, ui.Sizing.Hug)
+        v.button_box("b", link, ui.Sizing.Hug, ui.Sizing.Hug, st_btn, move msg)
+    })
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let bg = ui.Color.from_rgb(0x030304u32, 1.0)
     let bg_top = ui.Color.from_rgb(0x0b0508u32, 1.0)
-    let glass_top = ui.Color.from_rgb(0x17171bu32, 1.0)
-    let glass_bot = ui.Color.from_rgb(0x0a0a0du32, 1.0)
-    let lifted_top = ui.Color.from_rgb(0x1d1c22u32, 1.0)
-    let lifted_bot = ui.Color.from_rgb(0x0d0d11u32, 1.0)
+    let glass_top = ui.Color.from_rgb(0x1e1e25u32, 1.0)
+    let glass_bot = ui.Color.from_rgb(0x0b0b0fu32, 1.0)
+    let lifted_top = ui.Color.from_rgb(0x2a1418u32, 1.0)
+    let lifted_bot = ui.Color.from_rgb(0x110c0eu32, 1.0)
+    let glow_off = ui.Color.from_rgb(0xe51b32u32, 0.0)
+    let glow_on = ui.Color.from_rgb(0xe51b32u32, 0.20)
     let silver = ui.Color.from_rgb(0xd2d2e1u32, 0.13)
     let silver_soft = ui.Color.from_rgb(0xd2d2e1u32, 0.07)
     let ink = ui.Color.from_rgb(0xf5f5f7u32, 1.0)
@@ -463,23 +487,23 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         bg: .Some(lifted_bot),
         radius: 16.0,
         border_w: 1.0,
-        border: .Some(crimson.with_alpha(0.75)),
+        border: .Some(crimson.with_alpha(0.95)),
         pad: ui.Insets.all(16.0),
-        shadow_blur: 34.0,
+        shadow_blur: 44.0,
         shadow_dy: 4.0,
-        shadow_alpha: 0.5,
+        shadow_alpha: 0.6,
     })
     let eyebrow = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(9.5, ui.FACE_BOLD) })
-    let head = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(28.0, ui.FACE_BOLD) })
+    let head = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(32.0, ui.FACE_BOLD) })
     let sub = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(11.5, 0u8) })
-    let name = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(19.0, ui.FACE_BOLD) })
+    let name = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(21.0, ui.FACE_BOLD) })
     let card_name = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(13.5, ui.FACE_SEMIBOLD) })
     let small = v.style(ui.Style { color: .Some(silver_text), font: ui.Font.sized(11.5, 0u8) })
     let tiny = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(10.5, 0u8) })
     let value = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(12.5, 0u8) })
     let mono = v.style(ui.Style { color: .Some(silver_text), font: ui.Font.sized(11.5, ui.FACE_MONO) })
     let stat_num = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(26.0, ui.FACE_BOLD) })
-    let section_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) })
+    let section_st = v.style(ui.Style { color: .Some(ink), font: ui.Font.sized(16.0, ui.FACE_SEMIBOLD) })
     let st_pin = v.style(ui.Style { color: .Some(crimson), font: ui.Font.sized(11.0, ui.FACE_SEMIBOLD) })
     let st_branch = v.style(ui.Style { color: .Some(muted), font: ui.Font.sized(10.5, ui.FACE_MONO) })
     let tile = v.style(ui.Style {
@@ -549,22 +573,38 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         shadow_alpha: 0.35,
     })
     let nav_on = v.style(ui.Style {
-        gradient: .Some(ui.Gradient { from: deep_crimson.with_alpha(0.75), to: ui.Color.from_rgb(0x1a0409u32, 1.0), vertical: false }),
+        gradient: .Some(ui.Gradient { from: deep_crimson.with_alpha(0.85), to: ui.Color.from_rgb(0x1a0409u32, 0.0), vertical: false }),
         bg: .Some(ui.Color.from_rgb(0x2a0710u32, 1.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x350a14u32, 1.0)),
         color: .Some(ink),
         radius: 10.0,
-        border_w: 1.0,
-        border: .Some(crimson.with_alpha(0.35)),
         pad: ui.Insets.xy(12.0, 9.0),
         font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD),
     })
     let nav_off = v.style(ui.Style {
-        bg: .None,
+        bg: .Some(ui.Color.from_rgb(0x000000u32, 0.0)),
         hover_bg: .Some(ui.Color.from_rgb(0x121216u32, 1.0)),
         color: .Some(silver_text),
         radius: 10.0,
         pad: ui.Insets.xy(12.0, 9.0),
         font: ui.Font.sized(12.5, 0u8),
+    })
+    let nav_bar = v.style(ui.Style {
+        bg: .Some(crimson),
+        radius: 999.0,
+        shadow_blur: 10.0,
+        shadow_alpha: 0.6,
+    })
+    let link_btn = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x000000u32, 0.0)),
+        hover_bg: .Some(ui.Color.from_rgb(0x17171bu32, 1.0)),
+        color: .Some(silver_text),
+        radius: 8.0,
+        pad: ui.Insets.xy(10.0, 5.0),
+        font: ui.Font.sized(12.0, 0u8),
+    })
+    let st_haze = v.style(ui.Style {
+        gradient: .Some(ui.Gradient { from: glow_off, to: glow_on, vertical: false }),
     })
     let row_off = v.style(ui.Style {
         gradient: .Some(ui.Gradient { from: glass_top, to: glass_bot, vertical: true }),
@@ -653,16 +693,20 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         v.text("brand_t", "Cockpit", card_name)
                     })
                     v.spacer("gap0", ui.Sizing.Fill, ui.Sizing.Fixed { pt: 18.0 })
-                    nav_item(mut v, "n0", "Overview", s.page == 0, nav_on, nav_off, Msg.GoPage(0))
-                    nav_item(mut v, "n1", "Projects", s.page == 1, nav_on, nav_off, Msg.GoPage(1))
-                    nav_item(mut v, "n2", "Activity", s.page == 2, nav_on, nav_off, Msg.GoPage(2))
-                    nav_item(mut v, "n3", "Analytics", s.page == 3, nav_on, nav_off, Msg.GoPage(3))
-                    nav_item(mut v, "n4", "Settings", s.page == 4, nav_on, nav_off, Msg.GoPage(4))
+                    nav_item(mut v, "n0", "Overview", s.page == 0, nav_on, nav_off, nav_bar, Msg.GoPage(0))
+                    nav_item(mut v, "n1", "Projects", s.page == 1, nav_on, nav_off, nav_bar, Msg.GoPage(1))
+                    nav_item(mut v, "n2", "Activity", s.page == 2, nav_on, nav_off, nav_bar, Msg.GoPage(2))
+                    nav_item(mut v, "n3", "Analytics", s.page == 3, nav_on, nav_off, nav_bar, Msg.GoPage(3))
+                    nav_item(mut v, "n4", "Settings", s.page == 4, nav_on, nav_off, nav_bar, Msg.GoPage(4))
                     v.spacer("gap1", ui.Sizing.Fill, ui.Sizing.Fill)
                     v.text("rail_count", count_line(total, 0), tiny)
                     v.text("rail_hint", "⌘K to search", tiny)
                 })
-                v.col("main", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }, |mut v| {
+                v.stack("main", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }, |mut v| {
+                    v.row("haze", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 360.0 }, justify: ui.Justify.End }, |mut v| {
+                        v.rect("glow", ui.Box { style: st_haze, w: ui.Sizing.Fixed { pt: 760.0 }, h: ui.Sizing.Fill })
+                    })
+                    v.col("main_c", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 0.0 }, |mut v| {
                     v.col("header", ui.Box { pad: ui.Insets.xy(28.0, 22.0), gap: 5.0 }, |mut v| {
                         v.row("top", ui.Box { gap: 20.0, align: ui.Align.Center }, |mut v| {
                             v.col("titles", ui.Box { gap: 6.0, w: ui.Sizing.Fill }, |mut v| {
@@ -690,7 +734,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                                         stat_card(mut v, "s_pin", "Pinned", num_text(pins), st_glass_flat, stat_num, small)
                                     })
                                     v.col("sec_pin", ui.Box { gap: 10.0 }, |mut v| {
-                                        section(mut v, "t", "Pinned projects", section_st)
+                                        section_link(mut v, "t", "Pinned projects", "View all →", section_st, link_btn, Msg.GoProjects(1))
                                         let found: u64 = 0
                                         let r: u64 = 0
                                         loop {
@@ -716,7 +760,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                                         }
                                     })
                                     v.col("sec_recent", ui.Box { gap: 10.0 }, |mut v| {
-                                        section(mut v, "t", "Recently changed", section_st)
+                                        section_link(mut v, "t", "Recently changed", "View all →", section_st, link_btn, Msg.GoProjects(2))
                                         let r: u64 = 0
                                         loop {
                                             if r >= recent.len() || r >= 4 {
@@ -736,7 +780,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                                         }
                                     })
                                     v.col("sec_act", ui.Box { style: st_glass, gap: 12.0 }, |mut v| {
-                                        section(mut v, "t", "Recent activity", section_st)
+                                        section_link(mut v, "t", "Recent activity", "Open timeline →", section_st, link_btn, Msg.GoPage(2))
                                         let r: u64 = 0
                                         loop {
                                             if r >= recent.len() || r >= 5 {
@@ -937,6 +981,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         v.spacer("sp", ui.Sizing.Fill, ui.Sizing.Hug)
                         v.text("hint", "Enter opens Terminal · ⌘K search · ↑ ↓ select", tiny)
                     })
+                    })
                 })
             })
         })
@@ -1010,6 +1055,12 @@ pub fn handle(mut s: State, move msg: Msg, mut _cmds: ui.Cmds<Msg>) needs { std.
         Msg.SetLayout(i) => s.layout = i,
         Msg.GoPage(i) => {
             s.page = i
+            s.palette_open = false
+        }
+        Msg.GoProjects(i) => {
+            s.page = 1
+            s.mode = i
+            s.selected = clamp_selected(shown(s).len(), s.selected)
             s.palette_open = false
         }
         Msg.PaletteOpen => {
