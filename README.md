@@ -174,6 +174,34 @@ of it ending in `.bad` before starting a new one.
 
 **Is there a Windows version?** Not yet. It is planned.
 
+## Why Blood?
+
+Project Cockpit is written in Blood, a new programming language. It gave us:
+
+- **Clear limits:** each function declares whether it can touch files or run
+  other programs, and the compiler enforces it.
+- **Safe testing:** tests can use a pretend file system, so your real files are
+  not touched.
+- **Early warnings:** mistakes such as forgetting to close something stop the
+  build.
+- **A small app:** one native program with no web browser packed inside.
+
+The trade-off is that Blood is young, so some things took extra work.
+
+### By the numbers
+
+| | |
+|---|---|
+| Download size (`.dmg`) | 1.9 MB |
+| Installed app | 2.9 MB |
+| Outside packages | 3, all Blood's own interface packages |
+| App code | about 3,600 lines of Blood |
+| Automated tests | 70 |
+| Folder scan, 79 projects | under 0.2 seconds |
+| Git refresh, 40 repositories | a few seconds, in the background |
+
+Timings are from one Apple silicon Mac and will vary with your projects.
+
 ---
 
 ## For developers
