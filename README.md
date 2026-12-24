@@ -206,7 +206,7 @@ Timings are from one Apple silicon Mac and will vary with your projects.
 
 ## For developers
 
-The app is written in Blood 0.0.19 with its `ui` packages.
+The app is written in Blood 0.0.22 with its `ui` packages.
 
 ```sh
 ~/.blood/bin/blood build cockpit.main -o ./cockpit   # build
