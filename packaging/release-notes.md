@@ -1,3 +1,15 @@
+## What's new
+
+- **Free up space:** find large folders that can be rebuilt, such as
+  `node_modules`, and move them to the Bin.
+- **Check online:** see which projects have something new, in seconds, without
+  downloading anything.
+- **Fetch and Pull inside the app,** with a plain reason when they fail.
+- **README tab:** read a project's notes without leaving the app.
+- **Fresh without pressing Rescan:** the app refreshes when you come back to it,
+  and never makes the window wait.
+- **Keyboard fixes:** Esc, arrows and Return work as you would expect.
+
 **You need** a Mac with an Apple chip (M1 or newer) running macOS 15 or later.
 
 ## Install or update
