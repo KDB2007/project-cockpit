@@ -13,17 +13,31 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, 
     let done = std.sync.Channel<GitBatch>.new(0)
     let asks = std.sync.Channel<RepoAsk>.new(0)
     let answers = std.sync.Channel<RepoAnswer>.new(0)
+    let tasks = std.sync.Channel<Task>.new(0)
+    let fetches = std.sync.Channel<Task>.new(0)
+    let finished = std.sync.Channel<TaskDone>.new(0)
     scope {
+        // Fetch all has its own thread, so it never holds up a Pull or a scan.
+        let slow = fork { task_worker(tasks, finished) }
+        let checking = fork { task_worker(fetches, finished) }
         let worker = fork { git_worker(jobs, done) }
         let panel = fork { repo_worker(asks, answers) }
-        window(jobs, done, asks, answers)
+        window(jobs, done, asks, answers, tasks, fetches, finished)
+        tasks.close()
+        fetches.close()
+        finished.close()
         jobs.close()
         done.close()
         asks.close()
         answers.close()
         worker.join_ok()
         panel.join_ok()
+        slow.join_ok()
+        checking.join_ok()
     }
+    std.sync.Channel.release(move tasks)
+    std.sync.Channel.release(move fetches)
+    std.sync.Channel.release(move finished)
     std.sync.Channel.release(move asks)
     std.sync.Channel.release(move answers)
     std.sync.Channel.release(move jobs)
@@ -32,7 +46,7 @@ fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, 
 }
 
 /// The window loop. It is `ui.app.run` plus the bundled fonts.
-fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks: std.sync.Channel<RepoAsk>, answers: std.sync.Channel<RepoAnswer>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost } {
+fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks: std.sync.Channel<RepoAsk>, answers: std.sync.Channel<RepoAnswer>, tasks: std.sync.Channel<Task>, fetches: std.sync.Channel<Task>, finished: std.sync.Channel<TaskDone>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost } {
     let state = State.start(default_path())
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
@@ -49,7 +63,10 @@ fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks
     loop {
         let more = r.next(
             mut state,
-            |_s, mut shell| { shell.window(ui.app.MAIN, "Project Cockpit", 1360.0, 860.0) },
+            |_s, mut shell| {
+                shell.window(ui.app.MAIN, "Project Cockpit", 1360.0, 860.0)
+                shell.on_change(|info| Msg.WindowFocus(info.focused))
+            },
             |_id, s, mut v| { draw(s, mut v) },
             |mut s, move msg, mut cmds| { handle(mut s, move msg, mut cmds) },
         )
@@ -74,6 +91,22 @@ fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks
             let got = answers.try_recv()
             let .Ok(answer) = got else { break }
             state.repo_inbox.push(move answer)
+        }
+        if !state.tasks.is_empty() {
+            let queued = state.tasks.clone()
+            state.tasks = Vec.new()
+            for task in move queued {
+                if task is .Check(_) {
+                    let _sent = fetches.try_send(move task)
+                } else {
+                    let _sent = tasks.try_send(move task)
+                }
+            }
+        }
+        loop {
+            let got = finished.try_recv()
+            let .Ok(done_task) = got else { break }
+            state.task_inbox.push(move done_task)
         }
         if !git_started {
             git_started = r.send(mut state, ui.app.MAIN, Msg.GitStep, |mut s, move msg, mut cmds| { handle(mut s, move msg, mut cmds) })

@@ -1,0 +1,278 @@
+namespace cockpit
+
+/// Slow work the window hands to a background thread.
+pub enum Task {
+    /// Scan this folder again.
+    Scan(str),
+    /// Fetch one repository.
+    Fetch(str),
+    /// Fast-forward one repository.
+    Pull(str),
+    /// Ask which of these repositories have something new online.
+    Check(Vec<str>),
+    /// Forget the news that has since arrived on this Mac.
+    Recheck(Vec<Tip>),
+}
+
+/// The newest commit a server has for a repository that does not have it here.
+pub struct Tip {
+    pub path: str,
+    pub id: str,
+}
+
+/// The answer to one Fetch or Pull. `problem` is "" when it worked.
+pub struct Synced {
+    pub path: str,
+    pub pull: bool,
+    pub problem: str,
+}
+
+/// How far Check online has got.
+pub struct Checked {
+    pub done: u64,
+    pub total: u64,
+    /// Repositories in this step with something new online.
+    pub news: Vec<Tip>,
+    /// Repositories in this step that could not be checked.
+    pub failed: Vec<str>,
+}
+
+pub enum TaskDone {
+    /// `.None` when the folder could not be read.
+    Scanned(Option<ScanResult>),
+    Synced(Synced),
+    Checked(Checked),
+    /// Repositories that now have the commit that was new.
+    Arrived(Vec<str>),
+}
+
+/// Repositories asked about at once.
+pub const CHECK_WIDTH: u64 = 8
+
+const CHECK_TIMEOUT_NS: u64 = 20000000000
+/// A large repository can take a minute to send what is new.
+const SYNC_TIMEOUT_NS: u64 = 120000000000
+
+/// A git command that goes online. It may never stop to ask for a password:
+/// there is no terminal to type it into.
+pub fn remote_cmd(path: str, args: [str], timeout_ns: u64) -> std.sys.Command {
+    let cmd = std.sys.command("/usr/bin/env")
+    for a in ["GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes", "git", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C"] {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.arg(mut cmd, path)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.timeout(mut cmd, timeout_ns)
+    cmd
+}
+
+/// Where the current branch comes from: a remote and a branch on it.
+pub struct Source {
+    pub remote: str = "",
+    pub branch: str = "",
+}
+
+/// Read `git for-each-ref` lines of "*<tab>remote<tab>ref" for the current branch.
+pub fn parse_source(text: str) -> Source {
+    for line in text.lines() {
+        let cols = line.split("\t")
+        // A name starting with "-" would be read as an option.
+        if cols.len() == 3 && cols[0] == "*" && !cols[1].starts_with("-") && !cols[2].starts_with("-") {
+            return Source { remote: cols[1].clone(), branch: cols[2].clone() }
+        }
+    }
+    Source {}
+}
+
+fn source_cmd(path: str) -> std.sys.Command {
+    git_cmd(path, ["for-each-ref", "--format=%(HEAD)%09%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads"])
+}
+
+fn batch(cmds: Vec<std.sys.Command>) -> Option<Vec<std.sys.Output>> needs { std.sys.Process } {
+    try { Option.Some(std.sys.run_batch(cmds, CHECK_WIDTH)?) } catch { _ => .None }
+}
+
+/// Only the current branch is downloaded: that is all the panel counts.
+/// A pull is only a fast-forward, so it can never leave a conflict behind.
+fn sync_cmd(path: str, pull: bool, from: Source) -> std.sys.Command {
+    if pull {
+        remote_cmd(path, ["-c", "rebase.autoStash=false", "-c", "merge.autoStash=false", "pull", "--ff-only", "--no-rebase", "--no-tags", "--quiet", from.remote.clone(), from.branch.clone()], SYNC_TIMEOUT_NS)
+    } else {
+        remote_cmd(path, ["-c", "core.hooksPath=/dev/null", "fetch", "--quiet", "--no-tags", "--no-recurse-submodules", from.remote.clone(), from.branch.clone()], SYNC_TIMEOUT_NS)
+    }
+}
+
+/// Why a fetch or pull failed, in plain words. "" when it worked.
+pub fn sync_problem(ok: bool, timed_out: bool, err: str) -> str {
+    if ok {
+        return "".clone()
+    }
+    if timed_out {
+        return "It took too long. Check your connection and try again.".clone()
+    }
+    if err.contains("Could not resolve host") || err.contains("Could not resolve hostname") || err.contains("Network is unreachable") {
+        return "Could not reach the server. Check your connection.".clone()
+    }
+    if err.contains("Authentication failed") || err.contains("Permission denied (publickey") || err.contains("could not read Username") || err.contains("terminal prompts disabled") || err.contains("Host key verification failed") {
+        return "It needs you to sign in. Run it once in Terminal.".clone()
+    }
+    if err.contains("would be overwritten") {
+        return "Your uncommitted changes would be overwritten. Commit or stash them first.".clone()
+    }
+    if err.contains("Not possible to fast-forward") {
+        return "Both sides have new commits. Merge or rebase in Terminal.".clone()
+    }
+    if err.contains("Repository not found") || err.contains("does not appear to be a git repository") {
+        return "The online repository was not found.".clone()
+    }
+    "Git could not finish. Run it in Terminal to see why.".clone()
+}
+
+fn problem_of(o: std.sys.Output) -> str {
+    sync_problem(succeeded(o), o.timed_out, o.stderr)
+}
+
+fn source_of(path: str) -> Source needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(source_cmd(path))
+    let got = batch(cmds)
+    let .Some(out) = got else { return Source {} }
+    parse_source(out[0].stdout)
+}
+
+fn sync_one(path: str, pull: bool) -> Synced needs { std.sys.Process } {
+    let from = source_of(path)
+    if from.remote.is_empty() {
+        return Synced { path: path.clone(), pull: pull, problem: "This branch follows no online branch.".clone() }
+    }
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(sync_cmd(path, pull, from))
+    // A batch, because unlike `Process.run` it keeps what a failed git said.
+    let got = batch(cmds)
+    let problem = if got is .Some(out) { problem_of(out[0]) } else { "Git could not be started.".clone() }
+    Synced { path: path.clone(), pull: pull, problem: problem }
+}
+
+/// Which of these tips this Mac already has.
+fn have_tips(tips: Vec<Tip>) -> Vec<bool> needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    for t in tips {
+        cmds.push(git_cmd(t.path, ["merge-base", "--is-ancestor", t.id.clone(), "HEAD"]))
+    }
+    let got = batch(cmds)
+    let out: Vec<bool> = Vec.new()
+    for i in 0..tips.len() {
+        out.push(if got is .Some(results) { succeeded(results[i]) } else { false })
+    }
+    out
+}
+
+/// Ask the servers about the repositories from `from` up to `to`. Only the
+/// newest commit's id comes back: nothing is downloaded or changed.
+fn check_step(paths: Vec<str>, from: u64, to: u64) -> Checked needs { std.sys.Process } {
+    let failed: Vec<str> = Vec.new()
+    let local: Vec<std.sys.Command> = Vec.new()
+    for i in from..to {
+        local.push(source_cmd(paths[i]))
+    }
+    let sources = batch(local)
+    let asked: Vec<str> = Vec.new()
+    let online: Vec<std.sys.Command> = Vec.new()
+    for i in from..to {
+        let source = if sources is .Some(results) { parse_source(results[i - from].stdout) } else { Source {} }
+        if source.remote.is_empty() {
+            failed.push(paths[i].clone())
+        } else {
+            asked.push(paths[i].clone())
+            online.push(remote_cmd(paths[i], ["ls-remote", "--quiet", source.remote.clone(), source.branch.clone()], CHECK_TIMEOUT_NS))
+        }
+    }
+    let answers = batch(online)
+    let tips: Vec<Tip> = Vec.new()
+    for k in 0..asked.len() {
+        let id = if answers is .Some(results) {
+            if succeeded(results[k]) { first_word(results[k].stdout) } else { "".clone() }
+        } else {
+            "".clone()
+        }
+        // No answer also covers a branch that was deleted online.
+        if id.is_empty() {
+            failed.push(asked[k].clone())
+        } else {
+            tips.push(Tip { path: asked[k].clone(), id: id })
+        }
+    }
+    let have = have_tips(tips)
+    let news: Vec<Tip> = Vec.new()
+    for k in 0..tips.len() {
+        if !have[k] {
+            news.push(Tip { path: tips[k].path.clone(), id: tips[k].id.clone() })
+        }
+    }
+    Checked { done: to, total: paths.len(), news: news, failed: failed }
+}
+
+fn first_word(text: str) -> str {
+    for line in text.lines() {
+        for part in line.split("\t") {
+            return part.trim().clone()
+        }
+    }
+    "".clone()
+}
+
+/// A background thread for slow work, until the window closes the channels.
+pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone>) needs { std.sys.Fs, std.sys.Process } {
+    loop {
+        let got = try { Option.Some(asks.recv()?) } catch { _ => .None }
+        let .Some(task) = got else { break }
+        match move task {
+            Task.Scan(root) => {
+                let found = try { Option.Some(scan(root)?) } catch { _ => .None }
+                let sent = done.try_send(TaskDone.Scanned(move found))
+                if sent is .Err(_) {
+                    return
+                }
+            }
+            Task.Fetch(path) => {
+                let sent = done.try_send(TaskDone.Synced(sync_one(path, false)))
+                if sent is .Err(_) {
+                    return
+                }
+            }
+            Task.Pull(path) => {
+                let sent = done.try_send(TaskDone.Synced(sync_one(path, true)))
+                if sent is .Err(_) {
+                    return
+                }
+            }
+            Task.Check(paths) => {
+                let from: u64 = 0
+                while from < paths.len() {
+                    let to = if from + CHECK_WIDTH < paths.len() { from + CHECK_WIDTH } else { paths.len() }
+                    // A closed channel means the app is quitting.
+                    let sent = done.try_send(TaskDone.Checked(check_step(paths, from, to)))
+                    if sent is .Err(_) {
+                        return
+                    }
+                    from = to
+                }
+            }
+            Task.Recheck(tips) => {
+                let have = have_tips(tips)
+                let arrived: Vec<str> = Vec.new()
+                for k in 0..tips.len() {
+                    if have[k] {
+                        arrived.push(tips[k].path.clone())
+                    }
+                }
+                let sent = done.try_send(TaskDone.Arrived(arrived))
+                if sent is .Err(_) {
+                    return
+                }
+            }
+        }
+    }
+}

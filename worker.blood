@@ -61,7 +61,9 @@ pub fn read_batch(job: GitJob, authors: Vec<str>, from: u64, to: u64) -> GitBatc
         let read = ProjectRead { path: path.clone(), commits: Vec.new() }
         if job.targets[i].repo {
             read.touched_ns = last_touched(path, mine[k], infos[k].changed)
-            read.git = .Some(infos[k].clone())
+            let info = infos[k].clone()
+            info.mine = !mine[k].is_empty()
+            read.git = .Some(move info)
             read.commits = mine[k].clone()
             k = k + 1
         } else {

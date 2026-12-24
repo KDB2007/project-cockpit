@@ -16,6 +16,8 @@ pub struct GitInfo {
     pub failed: bool = false,
     /// Files edited or added since the last commit.
     pub changed: Vec<str> = Vec.new(),
+    /// You have a commit here from the last year.
+    pub mine: bool = false,
 }
 
 /// How many repositories one batch asks about.

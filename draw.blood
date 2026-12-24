@@ -217,6 +217,12 @@ fn project_card<Msg>(mut v: ui.View<Msg>, key: str, s: State, i: u64, picked: bo
         v.row("state", ui.Box { gap: 8.0, align: ui.Align.Center }, |mut v| {
             if git_of(s, s.projects[i].path) is .Some(g) {
                 let state = git_summary(g)
+                if has_news(s, s.projects[i].path) && g.behind == 0 {
+                    if !state.is_empty() {
+                        state.push(" · ")
+                    }
+                    state.push("new online")
+                }
                 if needs_attention(g) {
                     dot(mut v, "d", lk.dot_warn)
                     v.text("work", state, lk.warn)
@@ -311,9 +317,12 @@ fn header(mut v: ui.View<Msg>, s: State, lk: Look) {
     v.row("head", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 88.0 }, pad: ui.Insets.xy(32.0, 24.0), align: ui.Align.Center }, |mut v| {
         v.col("titles", ui.Box { w: ui.Sizing.Fill }, |mut v| {
             v.text("h", page_title(s), lk.hero)
+            if s.page <= 1 && s.check_note_on {
+                v.text("fetched", news_line(s), if !s.checking && !s.check_failed.is_empty() { lk.warn } else { lk.tiny })
+            }
         })
         if !s.root.is_empty() {
-            v.row("tools", ui.Box { w: ui.Sizing.Fixed { pt: 360.0 }, gap: 8.0, justify: ui.Justify.End }, |mut v| {
+            v.row("tools", ui.Box { w: ui.Sizing.Fixed { pt: 500.0 }, gap: 8.0, justify: ui.Justify.End }, |mut v| {
                 // Only the project lists can be searched from here.
                 if s.page <= 1 {
                     v.col("find", ui.Box { w: ui.Sizing.Fixed { pt: 260.0 } }, |mut v| {
@@ -322,7 +331,10 @@ fn header(mut v: ui.View<Msg>, s: State, lk: Look) {
                         v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.Nothing)
                     })
                 }
-                v.button_styled("rescan", "Rescan", lk.btn, Msg.Rescan)
+                if s.page <= 1 {
+                    v.button_styled("check_online", if s.checking { "Checking..." } else { "Check online" }, lk.btn, Msg.CheckOnline)
+                }
+                v.button_styled("rescan", if s.scanning { "Scanning..." } else { "Rescan" }, lk.btn, Msg.Rescan)
             })
         }
     })
@@ -425,8 +437,12 @@ fn overview_panel(mut v: ui.View<Msg>, s: State, lk: Look) {
         })
         let ok = !s.status.starts_with("Scan failed") && !s.status.starts_with("Could not")
         let scan = if !ok { "The last scan had a problem".clone() } else if s.store.skipped > 0 { "Some folders were skipped".clone() } else { "All folders scanned".clone() }
-        scan.push(" · ")
-        scan.push(ago_text(s.scanned_ns, s.now_ns))
+        if s.scanning || !s.git_queue.is_empty() {
+            scan.push(" · updating")
+        } else {
+            scan.push(" · updated ")
+            scan.push(ago_text(s.scanned_ns, s.now_ns))
+        }
         v.text("scan", scan, if ok { lk.tiny } else { lk.error })
     })
 }
@@ -737,6 +753,7 @@ fn help_page(mut v: ui.View<Msg>, lk: Look) {
             meta_row(mut v, "f1", "Pinned", "Projects you pinned", lk)
             meta_row(mut v, "f2", "Recent", "Most recently changed first", lk)
             meta_row(mut v, "f3", "Unsaved work", "Changes not committed or not pushed", lk)
+            v.text("fresh", "Coming back to the app refreshes what it shows. Check online asks which projects have something new, and downloads nothing.", lk.body)
         })
     })
 }
@@ -800,11 +817,16 @@ fn git_tab(mut v: ui.View<Msg>, s: State, r: RepoDetail, lk: Look) {
     if !counts.is_empty() {
         v.text("counts", counts, if needs_attention(r.info) { lk.warn } else { lk.body })
     }
-    v.text("advice", advice(r.info), lk.body)
+    if has_news(s, r.path) && r.info.behind == 0 {
+        v.text("advice", "New commits online. Press Fetch to see them.", lk.body)
+    } else {
+        v.text("advice", advice(r.info), lk.body)
+    }
     v.row("do", ui.Box { gap: 8.0 }, |mut v| {
-        v.button_styled("fetch", "Fetch", lk.btn, Msg.GitFetch)
+        let mine = s.git_busy == r.path
+        v.button_styled("fetch", if mine && !s.git_pulling { "Fetching..." } else { "Fetch" }, lk.btn, Msg.GitFetch)
         if r.info.upstream && !diverged(r.info) {
-            v.button_styled("pull", "Pull", if r.info.behind > 0 { lk.primary } else { lk.btn }, Msg.GitPull)
+            v.button_styled("pull", if mine && s.git_pulling { "Pulling..." } else { "Pull" }, if r.info.behind > 0 { lk.primary } else { lk.btn }, Msg.GitPull)
             if r.info.ahead > 0 {
                 v.button_styled("push", if s.confirm_push { "Confirm push" } else { "Push" }, lk.primary, Msg.GitPush)
             }
@@ -814,6 +836,14 @@ fn git_tab(mut v: ui.View<Msg>, s: State, r: RepoDetail, lk: Look) {
         }
         v.button_styled("again", "Refresh", lk.link, Msg.GitRefresh)
     })
+    if s.git_note_path == r.path && !s.git_note.is_empty() {
+        v.text("note", s.git_note.clone(), if s.git_note_bad { lk.warn } else { lk.body })
+        if s.git_note_bad && !diverged(r.info) {
+            v.row("fix", ui.Box { gap: 8.0 }, |mut v| {
+                v.button_styled("open", "Open Terminal", lk.btn, Msg.OpenTerminal)
+            })
+        }
+    }
     if s.confirm_push {
         let ask = "Press Confirm push to send ".clone()
         std.text.push_u64(mut ask, r.info.ahead)

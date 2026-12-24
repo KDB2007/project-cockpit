@@ -10,7 +10,7 @@ fn live_draw(c: Clicked, mut v: ui.View<Msg>) {
 fn live_on(mut c: Clicked, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
     c.last = .Some(msg.clone())
     let starts = match msg {
-        .OpenTerminal | .OpenFinder | .OpenEditor | .CopyPath | .OpenRemote | .GetUpdate | .GitFetch | .GitPull | .ChooseRoot | .Rescan => true,
+        .OpenTerminal | .OpenFinder | .OpenEditor | .CopyPath | .OpenRemote | .GetUpdate | .ChooseRoot | .Rescan => true,
         .Run(_i) => true,
         .Resume(_p) => true,
         _ => false,

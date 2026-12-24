@@ -53,6 +53,10 @@ pub enum Msg {
     PaletteAccept,
     /// Put the cursor in the search panel once it has been drawn.
     PaletteFocus,
+    /// The window gained or lost focus.
+    WindowFocus(bool),
+    /// Ask which projects have something new online.
+    CheckOnline,
 }
 
 /// Everything the window draws.
@@ -129,6 +133,28 @@ pub struct State {
     /// Your commits of the last year, each counted once.
     pub commits: Vec<Commit> = Vec.new(),
     pub seen: Set<str> = Set.new(),
+    /// The window has focus.
+    pub focused: bool = true,
+    /// A folder scan is running in the background.
+    pub scanning: bool = false,
+    /// Work waiting to be given to a background thread.
+    pub tasks: Vec<Task> = Vec.new(),
+    pub task_inbox: Vec<TaskDone> = Vec.new(),
+    /// The repository being fetched or pulled from the panel, or "".
+    pub git_busy: str = "",
+    pub git_pulling: bool = false,
+    /// How the last Fetch or Pull went, and where.
+    pub git_note: str = "",
+    pub git_note_path: str = "",
+    pub git_note_bad: bool = false,
+    pub checking: bool = false,
+    pub check_done: u64 = 0,
+    pub check_total: u64 = 0,
+    pub check_failed: Vec<str> = Vec.new(),
+    /// Projects with something new online, until it arrives here.
+    pub news: Vec<Tip> = Vec.new(),
+    /// Show what Check online found.
+    pub check_note_on: bool = false,
 }
 
 fn count_line(n: u64, skipped: u64) -> str {
@@ -279,9 +305,23 @@ fn attention_count(s: State) -> u64 {
 
 /// Line up every project to be read again. What is on screen stays until the
 /// new answers arrive.
-fn State.queue_git(mut s: State) {
+pub fn State.queue_git(mut s: State) {
+    // Most recently worked on first, so what you care about is read first.
     let paths: Vec<str> = Vec.new()
-    for i in 0..s.projects.len() {
+    let taken: Set<str> = Set.new()
+    for _n in 0..s.projects.len() {
+        let best: Option<u64> = Option.None
+        for i in 0..s.projects.len() {
+            if taken.contains(s.projects[i].path) {
+                continue
+            }
+            let later = if best is .Some(b) { s.projects[i].modified_ns > s.projects[b].modified_ns } else { true }
+            if later {
+                best = .Some(i)
+            }
+        }
+        let .Some(i) = best else { break }
+        let _new = taken.insert(s.projects[i].path.clone())
         paths.push(s.projects[i].path.clone())
     }
     s.gen = s.gen + 1
@@ -438,6 +478,7 @@ fn State.sync_repo(mut s: State) {
     s.repo = .None
     s.tab = 0
     s.confirm_push = false
+    s.git_note = "".clone()
     s.repo_path = path
     s.repo_again = false
     if s.projects[i].has_kind(.Git) {
@@ -468,6 +509,7 @@ fn State.apply_repo(mut s: State, a: RepoAnswer) {
             let info = a.detail.info.clone()
             // The panel does not list changed names; keep the known ones.
             info.changed = s.git[k].changed.clone()
+            info.mine = s.git[k].mine
             s.git[k] = info
         }
     }
@@ -598,13 +640,24 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs, std.sys.
         selected: 0,
         status: "".clone(),
     }
-    s.refresh()
+    // With projects already saved, open the window and scan behind it.
+    let behind = !s.root.is_empty() && !s.projects.is_empty()
+    if behind {
+        s.now_ns = std.time.wall_ns()
+    } else {
+        s.refresh()
+    }
     s.editors = installed_editors(std.sys.Env.var("HOME") ?? "".clone())
     let cache = load_cache(cache_path(path))
     s.git = cache.git.clone()
     s.commits = cache.commits.clone()
     s.had_cache = !s.git.is_empty()
-    s.queue_git()
+    if behind {
+        s.scanning = true
+        s.tasks.push(Task.Scan(s.root.clone()))
+    } else {
+        s.queue_git()
+    }
     s.polling = true
     s.ask_update = s.store.check_updates
     if broken is .Some(copy) {
@@ -744,7 +797,7 @@ fn count_notes(s: State) -> u64 {
 pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
     s.now_ns = std.time.wall_ns()
     // Any other action withdraws a push that is waiting to be confirmed.
-    if !(msg is .GitPush) && !(msg is .GitStep) {
+    if !(msg is .GitPush) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) {
         s.confirm_push = false
     }
     match move msg {
@@ -818,9 +871,11 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
         }
         Msg.Rescan => {
-            s.refresh()
-            s.queue_git()
-            s.start_polling(mut cmds)
+            if !s.scanning && !s.root.is_empty() {
+                s.scanning = true
+                s.status = "Scanning...".clone()
+                s.tasks.push(Task.Scan(s.root.clone()))
+            }
         }
         Msg.ChooseRoot => {
             let picked = choose_root(s.root.clone())
@@ -843,7 +898,12 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             for answer in answers {
                 s.apply_repo(answer)
             }
-            s.polling = !s.git_queue.is_empty() || s.repo_loading
+            let finished = s.task_inbox.clone()
+            s.task_inbox = Vec.new()
+            for done in move finished {
+                s.apply_task(move done)
+            }
+            s.polling = s.busy()
             if s.polling {
                 cmds.after(std.time.millis(if s.repo_loading { 30 } else { 100 }), Msg.GitStep)
             }
@@ -915,10 +975,12 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
         }
         Msg.SetTab(i) => s.tab = i,
-        Msg.GitFetch => s.git_in_terminal("git fetch"),
-        Msg.GitPull => s.git_in_terminal("git pull --ff-only"),
+        Msg.GitFetch => s.sync_panel(false),
+        Msg.GitPull => s.sync_panel(true),
+        Msg.CheckOnline => s.check_online(),
+        Msg.WindowFocus(focused) => s.focus_changed(focused),
         Msg.GitPush => {
-            if !s.can_push() {
+            if !s.can_push() || !s.git_busy.is_empty() {
                 s.confirm_push = false
             } else if s.confirm_push {
                 s.confirm_push = false
@@ -965,7 +1027,7 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         }
     }
     s.sync_repo()
-    if s.repo_loading && !s.polling {
+    if s.busy() && !s.polling {
         s.polling = true
         cmds.after(std.time.millis(30), Msg.GitStep)
     }

@@ -1,0 +1,147 @@
+namespace cockpit
+
+fn two_repos() -> State {
+    let projects = five()
+    projects[0].kinds.push(Kind.Git)
+    projects[1].kinds.push(Kind.Git)
+    let s = state_with(projects)
+    s.git.push(GitInfo { path: "/work/a", upstream: true })
+    s.git.push(GitInfo { path: "/work/b", upstream: false })
+    s
+}
+
+test "coming back refreshes, but not twice within half a minute" {
+    let s = two_repos()
+    s.now_ns = 100000000000
+    s.scanned_ns = 90000000000
+    s.focus_changed(false)
+    s.focus_changed(true)
+    assert !s.scanning && s.tasks.is_empty()
+    s.now_ns = 200000000000
+    // Staying focused is not coming back.
+    s.focus_changed(true)
+    assert s.tasks.is_empty()
+    s.focus_changed(false)
+    s.focus_changed(true)
+    assert s.scanning && s.tasks.len() == 1
+    s.focus_changed(false)
+    s.focus_changed(true)
+    assert s.tasks.len() == 1
+}
+
+test "a background scan keeps pins and notes and starts a git read" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let s = two_repos()
+        s.store.projects.push(StoredProject { path: "/work/a", name: "a", kinds: Vec.new(), run_cmds: Vec.new(), pinned: true, notes: "keep me" })
+        s.scanning = true
+        s.now_ns = 5
+        let found = ScanResult { root: "/work", projects: five(), skipped: 0, truncated: false }
+        s.apply_task(TaskDone.Scanned(.Some(move found)))
+        assert !s.scanning && s.want_git && s.scanned_ns == 5
+        let (pinned, notes) = s.store.flags_for("/work/a")
+        assert pinned && notes == "keep me"
+    }
+}
+
+test "a scan of a folder you have since changed is ignored" {
+    provide { std.sys.MemFs } {
+        let s = two_repos()
+        s.scanning = true
+        let found = ScanResult { root: "/elsewhere", projects: Vec.new(), skipped: 0, truncated: false }
+        s.apply_task(TaskDone.Scanned(.Some(move found)))
+        assert !s.scanning && s.projects.len() == 5 && !s.want_git
+    }
+}
+
+test "check online visits branches that follow a remote and names your projects" {
+    provide { std.sys.MemFs } {
+        let s = two_repos()
+        s.check_online()
+        assert s.checking && s.check_total == 1 && s.tasks.len() == 1
+        s.check_online()
+        assert s.tasks.len() == 1
+        assert news_line(s) == "Checked 0 of 1"
+        s.git[0].mine = true
+        let news: Vec<Tip> = Vec.new()
+        news.push(Tip { path: "/work/a", id: "abc" })
+        news.push(Tip { path: "/work/b", id: "def" })
+        let failed: Vec<str> = Vec.new()
+        failed.push("/work/b")
+        s.apply_task(TaskDone.Checked(Checked { done: 1, total: 1, news: news, failed: failed }))
+        assert !s.checking && has_news(s, "/work/a")
+        assert news_line(s) == "New online: a · 1 other project updated · could not check b"
+        let arrived: Vec<str> = Vec.new()
+        arrived.push("/work/a")
+        s.apply_task(TaskDone.Arrived(arrived))
+        assert !has_news(s, "/work/a")
+        assert news_line(s).starts_with("Nothing new in your projects · 1 other project updated")
+    }
+}
+
+test "the current branch's source is read from git" {
+    let got = parse_source(" \torigin\trefs/heads/old\n*\tupstream\trefs/heads/main\n")
+    assert got.remote == "upstream" && got.branch == "refs/heads/main"
+    assert parse_source("*\t\t\n").remote.is_empty()
+    assert parse_source("*\t--upload-pack=x\trefs/heads/main\n").remote.is_empty()
+}
+
+test "a pull needs a fresh read that has not diverged" {
+    let s = two_repos()
+    s.repo_path = "/work/a"
+    // Nothing read yet.
+    s.sync_panel(true)
+    assert s.tasks.is_empty()
+    let detail = RepoDetail { path: "/work/a", info: GitInfo { path: "/work/a", upstream: true, ahead: 1, behind: 1 }, files: Vec.new(), commits: Vec.new(), unpushed: Vec.new(), incoming: Vec.new() }
+    s.repo = .Some(detail)
+    s.sync_panel(true)
+    assert s.tasks.is_empty()
+    // Fetching is always safe, and only one runs at a time.
+    s.sync_panel(false)
+    s.sync_panel(false)
+    assert s.tasks.len() == 1 && s.git_busy == "/work/a"
+}
+
+test "a finished pull reads the project again and says what went wrong" {
+    provide { std.sys.MemFs } {
+        let s = two_repos()
+        s.repo_path = "/work/a"
+        s.git_busy = "/work/a"
+        s.apply_task(TaskDone.Synced(Synced { path: "/work/a", pull: true, problem: "Nope." }))
+        assert s.git_busy.is_empty() && s.git_note == "Nope." && s.git_note_bad && s.repo_loading
+    }
+}
+
+test "git failures are explained in plain words" {
+    assert sync_problem(true, false, "").is_empty()
+    assert sync_problem(false, true, "").starts_with("It took too long")
+    assert sync_problem(false, false, "fatal: could not read Username for 'https://github.com'").starts_with("It needs you to sign in")
+    assert sync_problem(false, false, "ssh: Could not resolve hostname github.com").starts_with("Could not reach")
+    assert sync_problem(false, false, "error: Your local changes would be overwritten by merge").starts_with("Your uncommitted")
+    assert sync_problem(false, false, "fatal: Not possible to fast-forward, aborting.").starts_with("Both sides")
+}
+
+test "the slow-work thread answers and stops when the channels close" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let asks = std.sync.Channel<Task>.new(0)
+        let done = std.sync.Channel<TaskDone>.new(0)
+        scope {
+            let worker = fork { task_worker(asks, done) }
+            // Folders that do not exist, so nothing on this Mac is changed.
+            let _a = asks.try_send(Task.Fetch("/no/such/folder"))
+            let paths: Vec<str> = Vec.new()
+            paths.push("/no/such/folder")
+            let _b = asks.try_send(Task.Check(paths))
+            let first = try { Option.Some(done.recv()?) } catch { _ => .None }
+            let second = try { Option.Some(done.recv()?) } catch { _ => .None }
+            assert first is .Some(TaskDone.Synced(_))
+            let .Some(TaskDone.Checked(f)) = second else { assert false; return }
+            assert f.done == 1 && f.failed.len() == 1
+            asks.close()
+            done.close()
+            worker.join_ok()
+        }
+        std.sync.Channel.release(move asks)
+        std.sync.Channel.release(move done)
+    }
+}

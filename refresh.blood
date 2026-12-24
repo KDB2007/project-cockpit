@@ -1,0 +1,255 @@
+namespace cockpit
+
+/// Coming back to the window sooner than this does not refresh again.
+const REFRESH_GAP_NS: i64 = 30000000000
+
+/// Something is still on its way from a background thread.
+fn State.busy(s: State) -> bool {
+    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty()
+}
+
+/// The window gained or lost focus. Coming back refreshes what is shown.
+fn State.focus_changed(mut s: State, focused: bool) {
+    let came_back = focused && !s.focused
+    s.focused = focused
+    if !came_back || s.root.is_empty() || s.scanning || s.checking || !s.git_queue.is_empty() || s.now_ns - s.scanned_ns < REFRESH_GAP_NS {
+        return
+    }
+    s.scanning = true
+    s.tasks.push(Task.Scan(s.root.clone()))
+    // You may have just pulled in Terminal.
+    if !s.news.is_empty() {
+        let tips: Vec<Tip> = Vec.new()
+        for t in s.news {
+            tips.push(Tip { path: t.path.clone(), id: t.id.clone() })
+        }
+        s.tasks.push(Task.Recheck(tips))
+    }
+    // You may have just committed or pushed somewhere else.
+    if s.details && !s.repo_path.is_empty() && is_repo(s, s.repo_path) {
+        s.ask_repo()
+    }
+}
+
+/// The repositories Check online visits: those whose branch follows a remote.
+fn State.checkable(s: State) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for g in s.git {
+        if g.upstream && !g.failed && is_repo(s, g.path) {
+            out.push(g.path.clone())
+        }
+    }
+    out
+}
+
+fn State.check_online(mut s: State) {
+    if s.checking {
+        return
+    }
+    let paths = s.checkable()
+    if paths.is_empty() {
+        s.check_note_on = true
+        s.check_total = 0
+        return
+    }
+    s.checking = true
+    s.check_note_on = true
+    s.check_done = 0
+    s.check_total = paths.len()
+    s.check_failed = Vec.new()
+    s.news = Vec.new()
+    s.tasks.push(Task.Check(paths))
+}
+
+/// Fetch or pull the project in the panel. A pull needs a fresh read that
+/// shows it cannot run into the other side's commits.
+fn State.sync_panel(mut s: State, pull: bool) {
+    if !s.git_busy.is_empty() || s.repo_path.is_empty() {
+        return
+    }
+    if pull {
+        let safe = if s.repo is .Some(r) { r.path == s.repo_path && r.info.upstream && !diverged(r.info) } else { false }
+        if !safe {
+            return
+        }
+    }
+    s.git_busy = s.repo_path.clone()
+    s.git_pulling = pull
+    s.git_note = "".clone()
+    s.confirm_push = false
+    s.tasks.push(if pull { Task.Pull(s.repo_path.clone()) } else { Task.Fetch(s.repo_path.clone()) })
+}
+
+/// Take in what a background thread finished.
+fn State.apply_task(mut s: State, move done: TaskDone) -> () needs { std.sys.Fs } {
+    match move done {
+        TaskDone.Scanned(found) => {
+            s.scanning = false
+            let .Some(result) = found else {
+                s.status = "Scan failed. Check the folder and its permissions.".clone()
+                // Git can still be asked about the projects already listed.
+                s.queue_git()
+                return
+            }
+            // The folder may have been changed while this was running.
+            if result.root != s.root {
+                return
+            }
+            let store = s.store.clone().after_scan(result, "".clone())
+            s.store = store
+            s.reload_keeping_selection()
+            s.status = count_line(s.projects.len(), s.store.skipped)
+            s.scanned_ns = s.now_ns
+            s.save_quiet()
+            s.queue_git()
+        }
+        TaskDone.Synced(a) => {
+            s.git_busy = "".clone()
+            s.git_note_path = a.path.clone()
+            s.git_note_bad = !a.problem.is_empty()
+            if !s.git_note_bad {
+                s.drop_news(a.path)
+            }
+            s.git_note = if s.git_note_bad {
+                a.problem.clone()
+            } else if a.pull {
+                "Pulled.".clone()
+            } else {
+                "Fetched.".clone()
+            }
+            if s.repo_path == a.path {
+                s.ask_repo()
+            } else {
+                s.queue_git()
+            }
+        }
+        TaskDone.Checked(c) => {
+            s.check_done = c.done
+            for t in c.news {
+                s.news.push(Tip { path: t.path.clone(), id: t.id.clone() })
+            }
+            for p in c.failed {
+                s.check_failed.push(p.clone())
+            }
+            if c.done >= c.total {
+                s.checking = false
+            }
+        }
+        TaskDone.Arrived(paths) => {
+            for p in paths {
+                s.drop_news(p)
+            }
+        }
+    }
+}
+
+fn State.drop_news(mut s: State, path: str) {
+    let kept: Vec<Tip> = Vec.new()
+    for t in s.news {
+        if t.path != path {
+            kept.push(Tip { path: t.path.clone(), id: t.id.clone() })
+        }
+    }
+    s.news = kept
+}
+
+pub fn has_news(s: State, path: str) -> bool {
+    for t in s.news {
+        if t.path == path {
+            return true
+        }
+    }
+    false
+}
+
+fn State.name_of(s: State, path: str) -> str {
+    for i in 0..s.projects.len() {
+        if s.projects[i].path == path {
+            return s.projects[i].name.clone()
+        }
+    }
+    path.clone()
+}
+
+fn name_list(names: Vec<str>) -> str {
+    let out = "".clone()
+    for i in 0..names.len() {
+        if i == 3 {
+            out.push(" and ")
+            std.text.push_u64(mut out, names.len() - 3)
+            out.push(" more")
+            break
+        }
+        if i > 0 {
+            out.push(", ")
+        }
+        out.push(names[i])
+    }
+    out
+}
+
+/// What Check online is doing or found, for the line under the page title.
+/// Projects you have committed to are named; the rest are only counted.
+pub fn news_line(s: State) -> str {
+    if !s.check_note_on {
+        return "".clone()
+    }
+    if s.check_total == 0 {
+        return "No project here follows an online repository yet.".clone()
+    }
+    let out = "".clone()
+    if s.checking {
+        out.push("Checked ")
+        std.text.push_u64(mut out, s.check_done)
+        out.push(" of ")
+        std.text.push_u64(mut out, s.check_total)
+        return out
+    }
+    let yours: Vec<str> = Vec.new()
+    let others: u64 = 0
+    for t in s.news {
+        let mine = false
+        let behind: u64 = 0
+        for g in s.git {
+            if g.path == t.path {
+                mine = g.mine
+                behind = g.behind
+            }
+        }
+        if !mine {
+            others = others + 1
+            continue
+        }
+        let entry = s.name_of(t.path)
+        if behind > 0 {
+            entry.push(" (")
+            std.text.push_u64(mut entry, behind)
+            entry.push(" behind)")
+        }
+        yours.push(move entry)
+    }
+    if !yours.is_empty() {
+        out.push("New online: ")
+        out.push(name_list(yours))
+        if others > 0 {
+            out.push(" · ")
+            std.text.push_u64(mut out, others)
+            out.push(if others == 1 { " other project updated" } else { " other projects updated" })
+        }
+    } else if others > 0 {
+        out.push("Nothing new in your projects · ")
+        std.text.push_u64(mut out, others)
+        out.push(if others == 1 { " other project updated" } else { " other projects updated" })
+    } else {
+        out.push("Nothing new online")
+    }
+    if !s.check_failed.is_empty() {
+        let failed: Vec<str> = Vec.new()
+        for p in s.check_failed {
+            failed.push(s.name_of(p))
+        }
+        out.push(" · could not check ")
+        out.push(name_list(failed))
+    }
+    out
+}

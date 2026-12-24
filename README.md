@@ -117,12 +117,18 @@ that exist online but not on your Mac.
 
 | Button | What it does |
 |---|---|
-| Fetch | Checks online for anything new. Your files do not change. |
-| Pull | Brings the new work onto your Mac. |
+| Fetch | Downloads what is new on your branch. Your files do not change. |
+| Pull | Brings the new work onto your Mac. It only does so when it cannot cause a conflict. |
 | Push | Uploads your work. You press twice, so it cannot happen by accident. |
 | Refresh | Reads the project again after one of the above finishes. |
 
-These open a Terminal window so you can see what happens.
+**Fetch** and **Pull** run inside the app and tell you how it went. **Push**
+opens a Terminal window so you can see what happens.
+
+**Check online**, at the top of the project lists, asks which projects have
+something new, in a few seconds. It downloads nothing. Projects you have
+committed to are named; the others are counted. Press **Fetch** inside a project
+to get its new commits. It runs only when you press it.
 
 Sometimes your Mac and GitHub each have changes the other does not. The app
 then hides **Pull** and **Push** and tells you, because someone needs to decide
@@ -160,10 +166,8 @@ you are typing in a text box or while the project panel is open.
 not recognise what kind of project it is. Press **Rescan** after adding new
 ones.
 
-**The numbers look old.** When the app opens, it looks through your folder
-again, then shows what Git said last time while it asks Git again in the
-background. Press **Rescan** to read everything again. To check what is new online, use
-**Fetch** inside that project.
+**The numbers look old.** When the app opens, it shows what it found last time,
+then looks through your folder and asks Git again in the background. It also refreshes when you come back to the app. To check what is new online, press **Check online**.
 
 **How do I update?** When a newer version is out, a **Download** button appears
 at the bottom left. Download it and drag it onto **Applications**, replacing the
@@ -204,8 +208,8 @@ The trade-off is that Blood is young, so some things took extra work.
 | Download size (`.dmg`) | 1.9 MB |
 | Installed app | 2.9 MB |
 | Outside packages | 3, all Blood's own interface packages |
-| App code | about 4,000 lines of Blood |
-| Automated tests | 82 |
+| App code | about 4,500 lines of Blood |
+| Automated tests | 91 |
 | Folder scan, 79 projects | under 0.2 seconds |
 | Git refresh, 40 repositories | a few seconds, in the background |
 
