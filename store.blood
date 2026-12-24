@@ -52,6 +52,8 @@ pub struct StoreFile {
     pub editor: str = "",
     /// More of your commit emails, comma separated.
     pub emails: str = "",
+    /// Ask GitHub for a newer version when the app opens.
+    pub check_updates: bool = true,
 }
 
 pub fn StoreFile.empty() -> StoreFile {
@@ -201,6 +203,7 @@ pub fn StoreFile.after_scan(prev: StoreFile, r: ScanResult, at: str) -> StoreFil
         kept: kept,
         editor: prev.editor.clone(),
         emails: prev.emails.clone(),
+        check_updates: prev.check_updates,
     }
     // Keep what is already known until it is worked out again.
     for old in prev.projects {

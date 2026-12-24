@@ -274,6 +274,12 @@ fn rail(mut v: ui.View<Msg>, s: State, lk: Look) {
         nav_item(mut v, "n4", "Settings", s.page == 4, lk, Msg.GoPage(4))
         nav_item(mut v, "n5", "Help", s.page == 5, lk, Msg.GoPage(5))
         v.spacer("gap", ui.Sizing.Fill, ui.Sizing.Fill)
+        if !s.latest.is_empty() {
+            v.col("update", ui.Box { pad: ui.Insets.xy(12.0, 12.0), gap: 8.0 }, |mut v| {
+                v.text("t", line("New version", s.latest), lk.body)
+                v.button_styled("get", "Download", lk.btn, Msg.GetUpdate)
+            })
+        }
         v.col("foot", ui.Box { pad: ui.Insets.xy(12.0, 0.0), gap: 4.0 }, |mut v| {
             v.text("count", count_line(s.projects.len(), 0), lk.body)
             v.text("local", "Stays on this Mac", lk.tiny)
@@ -683,6 +689,15 @@ fn settings_page(mut v: ui.View<Msg>, s: State, lk: Look) {
             v.text("t", "Your commits", lk.title)
             v.text("d", "Git's user.email and user.name are counted. Add other emails you commit with, separated by commas, then Rescan.", lk.body)
             v.field("emails", "name@example.com, other@example.com", s.store.emails.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.EmailsChanged(text))
+        })
+        v.col("updates", ui.Box { style: lk.panel, gap: 12.0 }, |mut v| {
+            v.text("t", "Updates", lk.title)
+            v.text("v", line("You have version", APP_VERSION), lk.body)
+            v.text("d", "When on, the app asks GitHub for the newest version each time it opens. Nothing about your projects is sent.", lk.body)
+            v.row("b", ui.Box { gap: 8.0 }, |mut v| {
+                let on = s.store.check_updates
+                v.button_styled("check", if on { "Checking: on" } else { "Checking: off" }, if on { lk.chip_on } else { lk.chip_off }, Msg.ToggleUpdates)
+            })
         })
         v.col("store", ui.Box { style: lk.panel, gap: 12.0 }, |mut v| {
             v.text("t", "Saved data", lk.title)

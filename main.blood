@@ -51,6 +51,7 @@ fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>) need
         if state.want_git {
             state.want_git = false
             let _sent = jobs.try_send(state.git_job())
+            state.ask_update = false
         }
         loop {
             let got = done.try_recv()

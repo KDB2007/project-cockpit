@@ -1,0 +1,30 @@
+namespace cockpit
+
+test "versions compare by number, not by text" {
+    assert version_number("0.10.0") > version_number("0.9.9")
+    assert version_number("1.0.0") > version_number("0.99.99")
+    assert version_number("0.2") == 0 && version_number("a.b.c") == 0
+}
+
+test "only a newer release on this repository is offered" {
+    let at = "https://github.com/KDB2007/project-cockpit/releases/tag/v"
+    let newer = at.clone()
+    newer.push("0.3.0")
+    let same = at.clone()
+    same.push("0.2.0")
+    assert newer_release(newer, "0.2.0") == "0.3.0"
+    assert newer_release(same, "0.2.0").is_empty()
+    assert newer_release("https://example.com/releases/tag/v9.0.0", "0.2.0").is_empty()
+    assert newer_release("", "0.2.0").is_empty()
+}
+
+test "turning update checks off is remembered and clears the notice" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let s = state_with(five())
+        assert s.store.check_updates
+        s.store.check_updates = false
+        let again = StoreFile.after_scan(s.store, ScanResult { root: "/work", projects: Vec.new(), skipped: 0, truncated: false }, "now")
+        assert !again.check_updates
+    }
+}

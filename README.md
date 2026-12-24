@@ -8,8 +8,9 @@ Project Cockpit looks through one folder on your Mac and shows you all of them,
 so you can see where you stand and get back to work in one click.
 
 Everything stays on your Mac. There is no account, no sign-up and no tracking.
-The app only goes online when you ask it to, for example to send your work to
-GitHub.
+The app goes online when you ask it to, for example to send your work to
+GitHub. It also asks GitHub for the newest version number when it opens, without
+sending anything about your projects. You can turn that off under **Settings**.
 
 ## What you can do with it
 
@@ -160,6 +161,10 @@ ones.
 and updates it a few seconds later. Press **Rescan** to read everything again. To check what is new online, use
 **Fetch** inside that project.
 
+**How do I update?** When a newer version is out, a **Download** button appears
+at the bottom left. Download it and drag it onto **Applications**, replacing the
+old one. Your pins and notes are kept.
+
 **The chart is empty.** Git may not know your email yet. Add it under
 **Settings**, then press **Rescan**.
 
@@ -214,7 +219,13 @@ The app is written in Blood 0.0.22 with its `ui` packages.
 ~/.blood/bin/blood check                             # check types
 ~/.blood/bin/blood test                              # run tests
 sh packaging/package.sh                              # make the .app and .dmg in dist/
+sh packaging/release.sh                              # publish a new version on GitHub
 ```
+
+To publish a new version, raise the number in both `package.blood` and
+`update.blood`, commit, push, then run `release.sh`. It runs the checks, builds
+the `.dmg` and asks before publishing. Change `packaging/release-notes.md` if you
+want different text on the release page.
 
 ### How scanning works
 

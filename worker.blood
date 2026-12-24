@@ -11,6 +11,8 @@ pub struct GitJob {
     pub gen: u64,
     pub targets: Vec<Target>,
     pub emails: str,
+    /// Also look for a newer version of the app.
+    pub check_update: bool = false,
 }
 
 /// What was learned about one project.
@@ -26,6 +28,8 @@ pub struct GitBatch {
     pub gen: u64,
     pub authors: Vec<str>,
     pub reads: Vec<ProjectRead>,
+    /// A newer version of the app, or "".
+    pub latest: str = "",
 }
 
 /// Your author patterns across the job's repositories.
@@ -78,7 +82,12 @@ pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatc
         let from: u64 = 0
         while from < job.targets.len() {
             let to = if from + GIT_BATCH < job.targets.len() { from + GIT_BATCH } else { job.targets.len() }
-            let sent = done.try_send(read_batch(job, authors, from, to))
+            let batch = read_batch(job, authors, from, to)
+            // Asked once, with the last answers, so git is not held up by it.
+            if job.check_update && to == job.targets.len() {
+                batch.latest = latest_release()
+            }
+            let sent = done.try_send(move batch)
             if sent is .Err(_) {
                 return
             }

@@ -1,0 +1,56 @@
+namespace cockpit
+
+/// This build's version. `packaging/release.sh` checks it matches package.blood.
+pub const APP_VERSION: str = "0.2.0"
+
+/// Where new versions are downloaded from. The button opens this fixed page,
+/// never an address read from the network.
+pub const RELEASES_URL: str = "https://github.com/KDB2007/project-cockpit/releases/latest"
+
+const TAG_PREFIX: str = "https://github.com/KDB2007/project-cockpit/releases/tag/v"
+
+/// "1.2.3" as one number that sorts, or 0 if it is not a version.
+pub fn version_number(text: str) -> u64 {
+    let n: u64 = 0
+    let parts: u64 = 0
+    for part in text.split(".") {
+        let v = try { std.num.parse_u64(part)? } catch { _ => 100000 }
+        if v >= 100000 {
+            return 0
+        }
+        n = n * 100000 + v
+        parts = parts + 1
+    }
+    if parts == 3 { n } else { 0 }
+}
+
+/// The version named by the address GitHub redirects "latest" to, when it is
+/// newer than `current`. "" otherwise.
+pub fn newer_release(redirect: str, current: str) -> str {
+    let url = redirect.trim().clone()
+    if !url.starts_with(TAG_PREFIX) {
+        return "".clone()
+    }
+    let parts: Vec<str> = Vec.new()
+    for part in url.split("/v") {
+        parts.push(part.clone())
+    }
+    let tag = parts[parts.len() - 1].clone()
+    if version_number(tag) > version_number(current) { tag } else { "".clone() }
+}
+
+/// Ask GitHub which version is newest. Only the address is requested; nothing
+/// about your projects is sent. Offline or unclear answers give "".
+pub fn latest_release() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("/usr/bin/curl")
+    for a in ["-fsS", "-o", "/dev/null", "-w", "%{redirect_url}", RELEASES_URL] {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.timeout(mut cmd, 5000000000u64)
+    let got = try { Option.Some(std.sys.Process.run(cmd)?) } catch { _ => .None }
+    let .Some(out) = got else { return "".clone() }
+    if !succeeded(out) {
+        return "".clone()
+    }
+    newer_release(out.stdout, APP_VERSION)
+}
