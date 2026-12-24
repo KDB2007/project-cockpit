@@ -5,7 +5,7 @@ const REFRESH_GAP_NS: i64 = 30000000000
 
 /// Something is still on its way from a background thread.
 fn State.busy(s: State) -> bool {
-    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty()
+    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty() || s.space_looking || !s.space_busy.is_empty()
 }
 
 /// The window gained or lost focus. Coming back refreshes what is shown.
@@ -135,6 +135,14 @@ fn State.apply_task(mut s: State, move done: TaskDone) -> () needs { std.sys.Fs 
                 s.checking = false
             }
         }
+        TaskDone.Space(found) => {
+            s.space_done = found.done
+            s.add_junk(found.found)
+            if found.done >= found.total {
+                s.space_looking = false
+            }
+        }
+        TaskDone.Binned(path, problem) => s.binned(path, problem),
         TaskDone.Arrived(paths) => {
             for p in paths {
                 s.drop_news(p)

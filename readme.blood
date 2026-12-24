@@ -1,0 +1,182 @@
+namespace cockpit
+
+/// One drawn line of a README: 0 text, 1 heading, 2 code.
+pub struct DocLine {
+    pub kind: u8,
+    pub text: str,
+}
+
+/// Text in the panel does not wrap by itself, so lines are cut to fit it.
+const WRAP: u64 = 66
+const MAX_LINES: u64 = 200
+const MAX_BYTES: u64 = 200000
+
+/// `[words](address)` as just the words, without bold or code marks.
+fn plain(text: str) -> str {
+    let joined = "".clone()
+    let first = true
+    for piece in text.split("](") {
+        if first {
+            joined.push(piece)
+            first = false
+            continue
+        }
+        // Drop the address, up to its closing bracket.
+        let after = false
+        let firstpart = true
+        for part in piece.split(")") {
+            if after {
+                if !firstpart {
+                    joined.push(")")
+                }
+                joined.push(part)
+                firstpart = false
+            }
+            after = true
+        }
+    }
+    let out = "".clone()
+    for piece in joined.split("**") {
+        out.push(piece)
+    }
+    let bare = "".clone()
+    for piece in out.split("`") {
+        bare.push(piece)
+    }
+    let clean = "".clone()
+    for piece in bare.split("[") {
+        clean.push(piece)
+    }
+    clean
+}
+
+fn wrap_into(mut out: Vec<DocLine>, kind: u8, text: str) {
+    let row = "".clone()
+    for word in text.split(" ") {
+        if !row.is_empty() && row.len() + word.len() + 1 > WRAP {
+            out.push(DocLine { kind: kind, text: row.clone() })
+            row = "".clone()
+        }
+        if !row.is_empty() {
+            row.push(" ")
+        }
+        row.push(word)
+    }
+    out.push(DocLine { kind: kind, text: row })
+}
+
+/// Draw the paragraph or list item gathered so far.
+fn flush(mut out: Vec<DocLine>, mut held: str) {
+    if !held.is_empty() {
+        wrap_into(mut out, 0, plain(held.clone()))
+        held = "".clone()
+    }
+}
+
+fn numbered(t: str) -> bool {
+    for n in ["1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. ", "8. ", "9. "] {
+        if t.starts_with(n) {
+            return true
+        }
+    }
+    false
+}
+
+/// A README as simple lines: headings, text and code. Lines of one paragraph
+/// are joined before being cut to fit. Badges, pictures and HTML are left out.
+pub fn readme_lines(text: str) -> Vec<DocLine> {
+    let out: Vec<DocLine> = Vec.new()
+    let held = "".clone()
+    let code = false
+    let blank = true
+    for raw in text.lines() {
+        if out.len() >= MAX_LINES {
+            held = "".clone()
+            out.push(DocLine { kind: 0, text: "... open the file to read the rest" })
+            break
+        }
+        let t = raw.trim().clone()
+        if t.starts_with("```") {
+            flush(mut out, mut held)
+            code = !code
+            continue
+        }
+        if code {
+            wrap_into(mut out, 2, raw)
+            blank = false
+            continue
+        }
+        if t.starts_with("<") || t.starts_with("![") || t.starts_with("[![") || t.starts_with("|--") || t.starts_with("| --") || t == "---" {
+            continue
+        }
+        if t.is_empty() {
+            flush(mut out, mut held)
+            // One blank line between paragraphs is enough.
+            if !blank {
+                out.push(DocLine { kind: 0, text: " " })
+                blank = true
+            }
+            continue
+        }
+        blank = false
+        if t.starts_with("#") {
+            flush(mut out, mut held)
+            let words = "".clone()
+            for piece in t.split("#") {
+                words.push(piece)
+            }
+            wrap_into(mut out, 1, plain(words.trim().clone()))
+        } else if t.starts_with("- ") || t.starts_with("* ") {
+            flush(mut out, mut held)
+            held = "•".clone()
+            let skip = true
+            for word in t.split(" ") {
+                if !skip {
+                    held.push(" ")
+                    held.push(word)
+                }
+                skip = false
+            }
+        } else if t.starts_with("|") {
+            flush(mut out, mut held)
+            wrap_into(mut out, 0, plain(t))
+        } else {
+            if numbered(t) {
+                flush(mut out, mut held)
+            }
+            if !held.is_empty() {
+                held.push(" ")
+            }
+            held.push(t)
+        }
+    }
+    flush(mut out, mut held)
+    out
+}
+
+/// The project's README, or no lines when there is none to show.
+pub fn load_readme(dir: str) -> Vec<DocLine> needs { std.sys.Fs } {
+    for name in ["README.md", "readme.md", "Readme.md", "README", "README.txt"] {
+        let got = try { Option.Some(std.sys.Fs.read_regular_bounded(std.path.join(dir, name), MAX_BYTES)?) } catch { _ => .None }
+        if got is .Some(bytes) {
+            let text = try { Option.Some(bytes.to_str()?) } catch { _ => .None }
+            if text is .Some(body) {
+                return readme_lines(body)
+            }
+        }
+    }
+    Vec.new()
+}
+
+fn readme_tab(mut v: ui.View<Msg>, s: State, lk: Look) {
+    if s.readme.is_empty() {
+        v.text("none", "No README found in this project, or it is too large to show.", lk.body)
+        return
+    }
+    v.col("doc", ui.Box { gap: 6.0, w: ui.Sizing.Fill }, |mut v| {
+        for k in 0..s.readme.len() {
+            let st = if s.readme[k].kind == 1 { lk.name } else if s.readme[k].kind == 2 { lk.mono } else { lk.body }
+            v.text(keyed("r", k), s.readme[k].text.clone(), st)
+        }
+    })
+}

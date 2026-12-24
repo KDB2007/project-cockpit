@@ -1,0 +1,185 @@
+namespace cockpit
+
+/// A folder that a tool can build again, inside one of your projects.
+pub struct Junk {
+    pub path: str,
+    /// The project it belongs to.
+    pub project: str,
+    /// The folder's path inside the project.
+    pub label: str,
+    /// Size on disk, in KiB.
+    pub kb: u64 = 0,
+    /// When you last worked on the project.
+    pub touched_ns: i64 = 0,
+}
+
+/// A project to look inside.
+pub struct Place {
+    pub path: str,
+    pub touched_ns: i64 = 0,
+}
+
+/// Folders smaller than this are not worth listing.
+const MIN_KB: u64 = 10240
+const LOOK_DEPTH: u64 = 3
+
+fn exists(path: str) -> bool needs { std.sys.Fs } {
+    try { let _st = std.sys.Fs.lstat(path)?; true } catch { _ => false }
+}
+
+fn has(dir: str, name: str) -> bool needs { std.sys.Fs } {
+    exists(std.path.join(dir, name))
+}
+
+/// The file beside a folder that lets its tool make it again. A folder name on
+/// its own is never enough: `target` or `venv` could hold anything.
+pub fn rebuildable(parent: str, name: str) -> bool needs { std.sys.Fs } {
+    if name == "node_modules" || name == ".next" {
+        return has(parent, "package.json")
+    }
+    if name == "target" {
+        return has(parent, "Cargo.toml")
+    }
+    if name == "Pods" {
+        return has(parent, "Podfile")
+    }
+    if name == ".build" {
+        return has(parent, "Package.swift")
+    }
+    if name == ".blood" {
+        return has(parent, "package.blood")
+    }
+    if name == ".venv" || name == "venv" {
+        let listed = has(parent, "requirements.txt") || has(parent, "pyproject.toml") || has(parent, "Pipfile")
+        return listed && has(std.path.join(parent, name), "pyvenv.cfg")
+    }
+    false
+}
+
+fn joined(rel: str, name: str) -> str {
+    if rel.is_empty() {
+        return name.clone()
+    }
+    let out = rel.clone()
+    out.push("/")
+    out.push(name)
+    out
+}
+
+/// Rebuildable folders inside one project. Links are never followed.
+pub fn find_junk(place: Place, mut out: Vec<Junk>) needs { std.sys.Fs } {
+    search(place, place.path, "", 0, mut out)
+}
+
+fn search(place: Place, dir: str, rel: str, depth: u64, mut out: Vec<Junk>) needs { std.sys.Fs } {
+    let listed = list_opt(dir)
+    let .Some(entries) = listed else { return }
+    for e in move entries {
+        if !(e.kind is .Dir) || e.name == ".git" {
+            continue
+        }
+        let path = std.path.join(dir, e.name)
+        if rebuildable(dir, e.name) {
+            out.push(Junk { path: path, project: place.path.clone(), label: joined(rel, e.name), touched_ns: place.touched_ns })
+        } else if depth < LOOK_DEPTH && !e.name.starts_with(".") && !skip_name(e.name) {
+            search(place, path, joined(rel, e.name), depth + 1, mut out)
+        }
+    }
+}
+
+fn parent_of(path: str) -> str {
+    try { std.path.parent(path)? } catch { _ => "".clone() }
+}
+
+fn leaf_of(junk: Junk) -> str {
+    let out = "".clone()
+    for part in junk.label.split("/") {
+        out = part.clone()
+    }
+    out
+}
+
+/// True when git keeps no file inside the folder, or there is no repository.
+fn untracked(parent: str, name: str) -> bool needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(git_cmd(parent, ["ls-files", "--", name.clone()]))
+    let got = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    let .Some(out) = got else { return false }
+    if succeeded(out[0]) {
+        return out[0].stdout.trim().is_empty()
+    }
+    // Any other failure means we cannot tell, so the folder stays.
+    out[0].stderr.contains("not a git repository")
+}
+
+/// Every rule, checked against the disk as it is now.
+pub fn safe_to_remove(junk: Junk) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let inside = junk.project.clone()
+    inside.push("/")
+    if !junk.path.starts_with(inside) || junk.path.contains("/../") {
+        return false
+    }
+    let real = try { std.sys.Fs.lstat(junk.path)?.kind is .Dir } catch { _ => false }
+    let name = leaf_of(junk)
+    let parent = parent_of(junk.path)
+    real && rebuildable(parent, name) && untracked(parent, name)
+}
+
+/// The size of each folder in KiB, 0 when it cannot be measured.
+fn sizes(found: Vec<Junk>) -> Vec<u64> needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    for j in found {
+        let cmd = std.sys.command("/usr/bin/du")
+        std.sys.arg(mut cmd, "-sk")
+        std.sys.arg(mut cmd, j.path)
+        std.sys.timeout(mut cmd, 120000000000u64)
+        cmds.push(move cmd)
+    }
+    let got = try { Option.Some(std.sys.run_batch(cmds, 4)?) } catch { _ => .None }
+    let out: Vec<u64> = Vec.new()
+    for i in 0..found.len() {
+        let kb: u64 = 0
+        if got is .Some(results) {
+            for part in results[i].stdout.split("\t") {
+                kb = try { std.num.parse_u64(part.trim())? } catch { _ => 0 }
+                break
+            }
+        }
+        out.push(kb)
+    }
+    out
+}
+
+/// The folders worth offering in the projects from `from` up to `to`.
+pub fn junk_in(places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.sys.Fs, std.sys.Process } {
+    let found: Vec<Junk> = Vec.new()
+    for i in from..to {
+        find_junk(places[i], mut found)
+    }
+    let kb = sizes(found)
+    let out: Vec<Junk> = Vec.new()
+    for i in 0..found.len() {
+        if kb[i] >= MIN_KB && safe_to_remove(found[i]) {
+            let j = found[i].clone()
+            j.kb = kb[i]
+            out.push(move j)
+        }
+    }
+    out
+}
+
+/// Move one folder to the Bin, where it can be put back. "" when it worked.
+pub fn bin_junk(junk: Junk) -> str needs { std.sys.Fs, std.sys.Process } {
+    // It may have changed since it was listed.
+    if !safe_to_remove(junk) {
+        return "That folder has changed since it was listed, so it was left alone.".clone()
+    }
+    let cmd = std.sys.command("/usr/bin/trash")
+    std.sys.arg(mut cmd, junk.path)
+    std.sys.timeout(mut cmd, 120000000000u64)
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(move cmd)
+    let got = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    let ok = if got is .Some(out) { succeeded(out[0]) } else { false }
+    if ok { "".clone() } else { "Could not move it to the Bin.".clone() }
+}

@@ -107,6 +107,11 @@ Where the project lives, what it is built with and when you last worked on it.
 From here you can open it, pin it, write a note, copy its location or visit its
 page on GitHub.
 
+### README
+
+Shows the project's own notes as plain text, so you can remember what it was
+for. Pictures and badges are left out.
+
 ### Git
 
 *Git* is the tool that keeps the history of your code. This tab appears for
@@ -160,6 +165,20 @@ you are typing in a text box or while the project panel is open.
 - **Your commits:** the chart counts your own work, using the email Git knows
   you by. If you use other email addresses, add them here and press **Rescan**.
 
+## Free up space
+
+Old projects keep large folders that their tools can make again, such as
+installed packages and build output. Open **Free up space** and press **Look for
+space**. It lists them with their size and when you last worked on the project.
+
+- Press **Move to Bin** twice to remove one. Nothing is chosen for you.
+- They go to the Bin, so you can put them back. The space is freed when you
+  empty it.
+- A folder is only listed when the file needed to rebuild it is there, and never
+  when Git keeps a file inside it.
+- For Python environments, packages you installed by hand and did not write into
+  the project's requirements will not come back by themselves.
+
 ## Common questions
 
 **A project is missing.** It may be more than three folders deep, or the app may
@@ -177,7 +196,7 @@ old one. Your pins and notes are kept.
 **Settings**, then press **Rescan**.
 
 **Does it change my projects?** No. It only reads them. Things change only when
-you press **Run**, **Resume**, **Pull** or **Push**, or open a project in another
+you press **Run**, **Resume**, **Pull**, **Push** or **Move to Bin**, or open a project in another
 app.
 
 **Where are my notes kept?** In one file on your Mac:
@@ -208,8 +227,8 @@ The trade-off is that Blood is young, so some things took extra work.
 | Download size (`.dmg`) | 1.9 MB |
 | Installed app | 2.9 MB |
 | Outside packages | 3, all Blood's own interface packages |
-| App code | about 4,500 lines of Blood |
-| Automated tests | 91 |
+| App code | about 5,000 lines of Blood |
+| Automated tests | 100 |
 | Folder scan, 79 projects | under 0.2 seconds |
 | Git refresh, 40 repositories | a few seconds, in the background |
 

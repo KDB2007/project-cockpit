@@ -1,0 +1,169 @@
+namespace cockpit
+
+/// Rows drawn at most. The largest come first.
+const SPACE_ROWS: u64 = 100
+
+pub fn size_text(kb: u64) -> str {
+    let out = "".clone()
+    if kb >= 1048576 {
+        let tenths = kb * 10 / 1048576
+        std.text.push_u64(mut out, tenths / 10)
+        out.push(".")
+        std.text.push_u64(mut out, tenths % 10)
+        out.push(" GB")
+    } else {
+        std.text.push_u64(mut out, (kb + 512) / 1024)
+        out.push(" MB")
+    }
+    out
+}
+
+fn State.find_space(mut s: State) {
+    if s.space_looking || !s.space_busy.is_empty() {
+        return
+    }
+    let places: Vec<Place> = Vec.new()
+    for i in 0..s.projects.len() {
+        places.push(Place { path: s.projects[i].path.clone(), touched_ns: s.projects[i].modified_ns })
+    }
+    s.space = Vec.new()
+    s.space_looking = true
+    s.space_looked = true
+    s.space_done = 0
+    s.space_total = places.len()
+    s.space_note = "".clone()
+    s.tasks.push(Task.FindSpace(places))
+}
+
+/// The first press asks, the second moves the folder to the Bin.
+fn State.press_bin(mut s: State, path: str) {
+    if !s.space_busy.is_empty() {
+        return
+    }
+    if s.space_confirm != path {
+        s.space_confirm = path.clone()
+        return
+    }
+    s.space_confirm = "".clone()
+    for j in s.space {
+        if j.path == path {
+            s.space_busy = path.clone()
+            s.space_note = "".clone()
+            s.tasks.push(Task.Bin(j.clone()))
+            return
+        }
+    }
+}
+
+/// Add what was found, keeping the largest first. A folder inside two projects
+/// is listed once.
+fn State.add_junk(mut s: State, found: Vec<Junk>) {
+    for j in found {
+        let at: u64 = s.space.len()
+        let known = false
+        for k in 0..s.space.len() {
+            if s.space[k].path == j.path {
+                known = true
+                // Name the project closest to the folder.
+                if j.project.len() > s.space[k].project.len() {
+                    s.space[k] = j.clone()
+                }
+            }
+            if at == s.space.len() && s.space[k].kb < j.kb {
+                at = k
+            }
+        }
+        if known {
+            continue
+        }
+        let next: Vec<Junk> = Vec.new()
+        for k in 0..s.space.len() {
+            if k == at {
+                next.push(j.clone())
+            }
+            next.push(s.space[k].clone())
+        }
+        if at == s.space.len() {
+            next.push(j.clone())
+        }
+        s.space = next
+    }
+}
+
+fn State.binned(mut s: State, path: str, problem: str) {
+    s.space_busy = "".clone()
+    if !problem.is_empty() {
+        s.space_note = problem.clone()
+        return
+    }
+    let kept: Vec<Junk> = Vec.new()
+    for j in s.space {
+        if j.path == path {
+            s.space_note = line(line("Moved to the Bin:", size_text(j.kb)), "· empty the Bin to free the space")
+        } else {
+            kept.push(j.clone())
+        }
+    }
+    s.space = kept
+}
+
+fn space_summary(s: State) -> str {
+    if s.space_looking {
+        let out = "Looking... ".clone()
+        std.text.push_u64(mut out, s.space_done)
+        out.push(" of ")
+        std.text.push_u64(mut out, s.space_total)
+        out.push(" projects")
+        return out
+    }
+    if !s.space_looked {
+        return "Nothing has been looked at yet.".clone()
+    }
+    if s.space.is_empty() {
+        return "No folders over 10 MB that can be rebuilt.".clone()
+    }
+    let total: u64 = 0
+    for j in s.space {
+        total = total + j.kb
+    }
+    let out = size_text(total)
+    out.push(" in ")
+    std.text.push_u64(mut out, s.space.len())
+    out.push(if s.space.len() == 1 { " folder" } else { " folders" })
+    out
+}
+
+fn space_page(mut v: ui.View<Msg>, s: State, lk: Look) {
+    v.scroll("space", ui.Box { h: ui.Sizing.Fill, gap: 14.0 }, |mut v| {
+        v.col("intro", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 10.0 }, |mut v| {
+            v.text("t", space_summary(s), lk.title)
+            v.text("a", "These folders can be rebuilt, for example by installing packages again. Your code is not touched.", lk.body)
+            v.text("b", "They go to the Bin, so you can put them back. The space is freed when you empty it.", lk.body)
+            v.row("do", ui.Box { gap: 8.0 }, |mut v| {
+                v.button_styled("find", if s.space_looking { "Looking..." } else { "Look for space" }, lk.primary, Msg.FindSpace)
+            })
+            if !s.space_note.is_empty() {
+                v.text("note", s.space_note.clone(), lk.body)
+            }
+        })
+        let rows = if s.space.len() > SPACE_ROWS { SPACE_ROWS } else { s.space.len() }
+        for k in 0..rows {
+            v.row(keyed("junk", k), ui.Box { style: lk.card, w: ui.Sizing.Fill, gap: 16.0, align: ui.Align.Center }, |mut v| {
+                v.col("what", ui.Box { w: ui.Sizing.Fill, gap: 6.0 }, |mut v| {
+                    let title = s.name_of(s.space[k].project)
+                    title.push(" / ")
+                    title.push(s.space[k].label)
+                    v.text("n", title, lk.name)
+                    v.text("w", line("Project last worked on", ago_text(s.space[k].touched_ns, s.now_ns)), lk.tiny)
+                })
+                v.text("kb", size_text(s.space[k].kb), lk.body)
+                let path = s.space[k].path.clone()
+                let label = if s.space_busy == path { "Moving..." } else if s.space_confirm == path { "Press again" } else { "Move to Bin" }
+                v.button_styled("bin", label, if s.space_confirm == path { lk.primary } else { lk.btn }, Msg.PressBin(path.clone()))
+            })
+        }
+        if s.space.len() > rows {
+            v.text("more", "Only the 100 largest are shown.", lk.tiny)
+        }
+    })
+}

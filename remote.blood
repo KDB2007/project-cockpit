@@ -12,6 +12,10 @@ pub enum Task {
     Check(Vec<str>),
     /// Forget the news that has since arrived on this Mac.
     Recheck(Vec<Tip>),
+    /// Look in these projects for folders that can be rebuilt.
+    FindSpace(Vec<Place>),
+    /// Move one of those folders to the Bin.
+    Bin(Junk),
 }
 
 /// The newest commit a server has for a repository that does not have it here.
@@ -44,6 +48,16 @@ pub enum TaskDone {
     Checked(Checked),
     /// Repositories that now have the commit that was new.
     Arrived(Vec<str>),
+    Space(Space),
+    /// The folder's path, and "" or why it stayed.
+    Binned(str, str),
+}
+
+/// How far looking for space has got.
+pub struct Space {
+    pub done: u64,
+    pub total: u64,
+    pub found: Vec<Junk>,
 }
 
 /// Repositories asked about at once.
@@ -258,6 +272,28 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
                         return
                     }
                     from = to
+                }
+            }
+            Task.FindSpace(places) => {
+                let from: u64 = 0
+                loop {
+                    let to = if from + 4 < places.len() { from + 4 } else { places.len() }
+                    let found = junk_in(places, from, to)
+                    let sent = done.try_send(TaskDone.Space(Space { done: to, total: places.len(), found: found }))
+                    if sent is .Err(_) {
+                        return
+                    }
+                    from = to
+                    if from >= places.len() {
+                        break
+                    }
+                }
+            }
+            Task.Bin(junk) => {
+                let problem = bin_junk(junk)
+                let sent = done.try_send(TaskDone.Binned(junk.path.clone(), problem))
+                if sent is .Err(_) {
+                    return
                 }
             }
             Task.Recheck(tips) => {

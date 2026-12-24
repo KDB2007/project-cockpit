@@ -57,6 +57,10 @@ pub enum Msg {
     WindowFocus(bool),
     /// Ask which projects have something new online.
     CheckOnline,
+    /// Look for folders that can be rebuilt.
+    FindSpace,
+    /// Asks on the first press, moves to the Bin on the second.
+    PressBin(str),
 }
 
 /// Everything the window draws.
@@ -153,6 +157,18 @@ pub struct State {
     pub check_failed: Vec<str> = Vec.new(),
     /// Projects with something new online, until it arrives here.
     pub news: Vec<Tip> = Vec.new(),
+    /// Folders that can be rebuilt, largest first.
+    pub space: Vec<Junk> = Vec.new(),
+    pub space_looking: bool = false,
+    pub space_looked: bool = false,
+    pub space_done: u64 = 0,
+    pub space_total: u64 = 0,
+    /// The folder waiting for a second press, and the one being moved.
+    pub space_confirm: str = "",
+    pub space_busy: str = "",
+    pub space_note: str = "",
+    /// The panel project's README, read when its tab is opened.
+    pub readme: Vec<DocLine> = Vec.new(),
     /// Show what Check online found.
     pub check_note_on: bool = false,
 }
@@ -479,6 +495,7 @@ fn State.sync_repo(mut s: State) {
     s.tab = 0
     s.confirm_push = false
     s.git_note = "".clone()
+    s.readme = Vec.new()
     s.repo_path = path
     s.repo_again = false
     if s.projects[i].has_kind(.Git) {
@@ -800,6 +817,10 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
     if !(msg is .GitPush) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) {
         s.confirm_push = false
     }
+    // A folder waiting to be confirmed is forgotten on any other action.
+    if !(msg is .PressBin(_)) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) {
+        s.space_confirm = "".clone()
+    }
     match move msg {
         Msg.FilterChanged(text) => {
             s.filter = text
@@ -974,10 +995,17 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 }
             }
         }
-        Msg.SetTab(i) => s.tab = i,
+        Msg.SetTab(i) => {
+            s.tab = i
+            if i == 3 && !s.repo_path.is_empty() {
+                s.readme = load_readme(s.repo_path)
+            }
+        }
         Msg.GitFetch => s.sync_panel(false),
         Msg.GitPull => s.sync_panel(true),
         Msg.CheckOnline => s.check_online(),
+        Msg.FindSpace => s.find_space(),
+        Msg.PressBin(path) => s.press_bin(path),
         Msg.WindowFocus(focused) => s.focus_changed(focused),
         Msg.GitPush => {
             if !s.can_push() || !s.git_busy.is_empty() {

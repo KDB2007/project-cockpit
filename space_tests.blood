@@ -1,0 +1,126 @@
+namespace cockpit
+
+fn mkdir(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(path)?
+}
+
+fn labels(found: Vec<Junk>) -> str {
+    let out = "".clone()
+    for j in found {
+        out.push(j.label)
+        out.push(";")
+    }
+    out
+}
+
+test "only folders with the file that rebuilds them are offered" {
+    provide { std.sys.MemFs } {
+        mkdir("/w/app/node_modules/left-pad")?
+        std.sys.write_text("/w/app/package.json", "{}")?
+        // Same names with nothing to rebuild them from.
+        mkdir("/w/app/data/target")?
+        mkdir("/w/app/data/node_modules")?
+        mkdir("/w/app/env/venv")?
+        std.sys.write_text("/w/app/env/venv/pyvenv.cfg", "x")?
+        // Source folders that are often mistaken for output.
+        mkdir("/w/app/build")?
+        mkdir("/w/app/dist")?
+        mkdir("/w/app/tools/api/target")?
+        std.sys.write_text("/w/app/tools/api/Cargo.toml", "")?
+        let out: Vec<Junk> = Vec.new()
+        find_junk(Place { path: "/w/app" }, mut out)
+        assert out.len() == 2
+        let got = labels(out)
+        assert got.contains("node_modules;") && got.contains("tools/api/target;")
+    }
+}
+
+test "a virtual environment needs both its list and its marker" {
+    provide { std.sys.MemFs } {
+        mkdir("/w/py/.venv")?
+        std.sys.write_text("/w/py/requirements.txt", "")?
+        assert !rebuildable("/w/py", ".venv")
+        std.sys.write_text("/w/py/.venv/pyvenv.cfg", "")?
+        assert rebuildable("/w/py", ".venv")
+    }
+}
+
+fn junk(path: str, kb: u64) -> Junk {
+    Junk { path: path.clone(), project: "/work/a", label: "node_modules", kb: kb }
+}
+
+test "moving to the Bin takes two presses, and another action cancels" {
+    let s = state_with(five())
+    let found: Vec<Junk> = Vec.new()
+    found.push(junk("/work/a/small", 20000))
+    found.push(junk("/work/a/big", 90000))
+    found.push(junk("/work/a/big", 90000))
+    s.add_junk(found)
+    assert s.space.len() == 2 && s.space[0].path == "/work/a/big"
+    s.press_bin("/work/a/big")
+    assert s.tasks.is_empty() && s.space_confirm == "/work/a/big"
+    // Pressing another row only moves the question there.
+    s.press_bin("/work/a/small")
+    assert s.tasks.is_empty()
+    s.press_bin("/work/a/small")
+    assert s.tasks.len() == 1 && s.space_busy == "/work/a/small"
+    s.press_bin("/work/a/big")
+    s.press_bin("/work/a/big")
+    assert s.tasks.len() == 1
+    s.binned("/work/a/small", "")
+    assert s.space.len() == 1 && s.space_busy.is_empty()
+}
+
+test "a folder that stayed is kept in the list with the reason" {
+    let s = state_with(five())
+    let found: Vec<Junk> = Vec.new()
+    found.push(junk("/work/a/big", 90000))
+    s.add_junk(found)
+    s.space_busy = "/work/a/big"
+    s.binned("/work/a/big", "Nope.")
+    assert s.space.len() == 1 && s.space_note == "Nope."
+}
+
+test "sizes read in MB and GB" {
+    assert size_text(20480) == "20 MB"
+    assert size_text(1572864) == "1.5 GB"
+}
+
+test "a readme becomes headings, text and code" {
+    let got = readme_lines("# Title\n\n[![badge](x.svg)](y)\n<p align=\"center\">\n\n\nSee **the** [guide](docs/g.md) and `run`.\n- one\n```\nnpm start\n```\n")
+    let out = "".clone()
+    for l in got {
+        std.text.push_u64(mut out, l.kind.to_u64())
+        out.push(":")
+        out.push(l.text)
+        out.push("|")
+    }
+    assert out == "1:Title|0: |0:See the guide and run.|0:• one|2:npm start|"
+}
+
+test "long readme lines are cut to fit the panel" {
+    let long = "".clone()
+    for _i in 0..40u64 {
+        long.push("word ")
+    }
+    let got = readme_lines(long)
+    assert got.len() > 1
+    for l in got {
+        assert l.text.len() <= 66
+    }
+}
+
+test "lines of one paragraph are joined" {
+    let got = readme_lines("It is easy to\nforget.\n\n- one\n  more\n- two")
+    assert got.len() == 4
+    assert got[0].text == "It is easy to forget." && got[2].text == "• one more" && got[3].text == "• two"
+}
+
+test "a folder seen from two projects is named after the inner one" {
+    let s = state_with(five())
+    let found: Vec<Junk> = Vec.new()
+    found.push(Junk { path: "/w/all/app/node_modules", project: "/w/all", label: "app/node_modules", kb: 20000 })
+    found.push(Junk { path: "/w/all/app/node_modules", project: "/w/all/app", label: "node_modules", kb: 20000 })
+    s.add_junk(found)
+    assert s.space.len() == 1 && s.space[0].label == "node_modules"
+}

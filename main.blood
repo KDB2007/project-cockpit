@@ -96,7 +96,7 @@ fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks
             let queued = state.tasks.clone()
             state.tasks = Vec.new()
             for task in move queued {
-                if task is .Check(_) {
+                if task is .Check(_) || task is .FindSpace(_) {
                     let _sent = fetches.try_send(move task)
                 } else {
                     let _sent = tasks.try_send(move task)

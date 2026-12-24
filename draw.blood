@@ -277,6 +277,7 @@ fn rail(mut v: ui.View<Msg>, s: State, lk: Look) {
         nav_item(mut v, "n0", "Projects", s.page <= 1, lk, Msg.GoPage(0))
         nav_item(mut v, "n2", "Activity", s.page == 2, lk, Msg.GoPage(2))
         nav_item(mut v, "n3", "Analytics", s.page == 3, lk, Msg.GoPage(3))
+        nav_item(mut v, "n6", "Free up space", s.page == 6, lk, Msg.GoPage(6))
         nav_item(mut v, "n4", "Settings", s.page == 4, lk, Msg.GoPage(4))
         nav_item(mut v, "n5", "Help", s.page == 5, lk, Msg.GoPage(5))
         v.spacer("gap", ui.Sizing.Fill, ui.Sizing.Fill)
@@ -300,6 +301,9 @@ fn page_title(s: State) -> str {
     }
     if s.page == 2 {
         return "Activity".clone()
+    }
+    if s.page == 6 {
+        return "Free up space".clone()
     }
     if s.page == 3 {
         return "Analytics".clone()
@@ -747,6 +751,7 @@ fn help_page(mut v: ui.View<Msg>, lk: Look) {
             meta_row(mut v, "t1", "Overview", "Folder, branch, open buttons, pin and notes", lk)
             meta_row(mut v, "t2", "Git", "Changed files, recent commits, Fetch, Pull and Push", lk)
             meta_row(mut v, "t3", "Run", "The commands found in the project", lk)
+            meta_row(mut v, "t4", "README", "The project's own notes, if it has any", lk)
         })
         v.col("filters", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
             v.text("t", "Project filters", lk.title)
@@ -929,13 +934,16 @@ fn drawer(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
                     tab_button(mut v, "t1", "Git", 1, s, lk)
                 }
                 tab_button(mut v, "t2", "Run", 2, s, lk)
+                tab_button(mut v, "t3", "README", 3, s, lk)
             })
             rule(mut v, "under", lk.hair)
             if s.status != count_line(s.projects.len(), s.store.skipped) {
                 v.text("status", s.status.clone(), lk.tiny)
             }
             v.scroll("body", ui.Box { h: ui.Sizing.Fill, gap: 16.0 }, |mut v| {
-                if s.tab == 2 {
+                if s.tab == 3 {
+                    readme_tab(mut v, s, lk)
+                } else if s.tab == 2 {
                     run_tab(mut v, s, i, lk)
                 } else if s.tab == 1 {
                     if s.repo is .Some(r) {
@@ -993,6 +1001,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
                         activity_page(mut v, s, lk)
                     } else if s.page == 3 {
                         analytics_page(mut v, s, lk)
+                    } else if s.page == 6 {
+                        space_page(mut v, s, lk)
                     } else if s.page == 4 {
                         settings_page(mut v, s, lk)
                     } else {
