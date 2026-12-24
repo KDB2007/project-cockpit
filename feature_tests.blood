@@ -37,7 +37,7 @@ test "a background scan keeps pins and notes and starts a git read" {
         s.scanning = true
         s.now_ns = 5
         let found = ScanResult { root: "/work", projects: five(), skipped: 0, truncated: false }
-        s.apply_task(TaskDone.Scanned(.Some(move found)))
+        s.apply_task(TaskDone.Scanned(found.root.clone(), .Some(move found)))
         assert !s.scanning && s.want_git && s.scanned_ns == 5
         let (pinned, notes) = s.store.flags_for("/work/a")
         assert pinned && notes == "keep me"
@@ -49,8 +49,9 @@ test "a scan of a folder you have since changed is ignored" {
         let s = two_repos()
         s.scanning = true
         let found = ScanResult { root: "/elsewhere", projects: Vec.new(), skipped: 0, truncated: false }
-        s.apply_task(TaskDone.Scanned(.Some(move found)))
-        assert !s.scanning && s.projects.len() == 5 && !s.want_git
+        s.apply_task(TaskDone.Scanned(found.root.clone(), .Some(move found)))
+        // Its own scan is still on the way.
+        assert s.scanning && s.projects.len() == 5 && !s.want_git
     }
 }
 
@@ -143,5 +144,31 @@ test "the slow-work thread answers and stops when the channels close" {
         }
         std.sync.Channel.release(move asks)
         std.sync.Channel.release(move done)
+    }
+}
+
+test "a new folder and a new depth are scanned behind the window" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let s = two_repos()
+        s.use_root("/elsewhere")
+        assert s.scanning && s.projects.is_empty() && s.tasks.len() == 1
+        assert s.tasks[0] is .Scan(_, 3)
+        s.set_depth(5)
+        assert s.store.depth == 5 && s.tasks.len() == 2
+        assert s.tasks[1] is .Scan(_, 5)
+        s.set_depth(99)
+        assert s.store.depth == 5
+    }
+}
+
+test "a first run with nothing to read still looks for an update" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let s = two_repos()
+        s.update_pending = true
+        assert s.busy()
+        s.apply(GitBatch { gen: s.gen, authors: Vec.new(), reads: Vec.new(), latest: "9.0.0", checked: true })
+        assert s.latest == "9.0.0" && !s.update_pending
     }
 }

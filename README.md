@@ -69,7 +69,8 @@ xattr -dr com.apple.quarantine "/Applications/Project Cockpit.app"
 ## Getting started
 
 When you first open the app, press **Choose folder** and pick the folder where
-you keep your code. The app looks up to three folders deep inside it.
+you keep your code. The app looks up to three folders deep inside it. You can
+change that under **Settings**.
 
 You can choose a different folder later under **Settings**.
 
@@ -181,7 +182,8 @@ space**. It lists them with their size and when you last worked on the project.
 
 ## Common questions
 
-**A project is missing.** It may be more than three folders deep, or the app may
+**A project is missing.** It may be deeper than the app looks (change that under
+**Settings**), or the app may
 not recognise what kind of project it is. Press **Rescan** after adding new
 ones.
 
@@ -224,11 +226,11 @@ The trade-off is that Blood is young, so some things took extra work.
 
 | | |
 |---|---|
-| Download size (`.dmg`) | 1.9 MB |
-| Installed app | 2.9 MB |
+| Download size (`.dmg`) | 2.0 MB |
+| Installed app | 3.2 MB |
 | Outside packages | 3, all Blood's own interface packages |
-| App code | about 5,000 lines of Blood |
-| Automated tests | 100 |
+| App code | about 5,300 lines of Blood |
+| Automated tests | 103 |
 | Folder scan, 79 projects | under 0.2 seconds |
 | Git refresh, 40 repositories | a few seconds, in the background |
 
@@ -283,3 +285,8 @@ want different text on the release page.
 
 The app uses the Geist fonts in `fonts/`, under the SIL Open Font License (see
 `fonts/OFL.txt`).
+
+## Licence
+
+[MIT](LICENSE). You can use, change and share the code as long as you keep the
+copyright notice. The fonts have their own licence, above.

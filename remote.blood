@@ -2,8 +2,8 @@ namespace cockpit
 
 /// Slow work the window hands to a background thread.
 pub enum Task {
-    /// Scan this folder again.
-    Scan(str),
+    /// Scan this folder again, this deep.
+    Scan(str, u64),
     /// Fetch one repository.
     Fetch(str),
     /// Fast-forward one repository.
@@ -42,8 +42,8 @@ pub struct Checked {
 }
 
 pub enum TaskDone {
-    /// `.None` when the folder could not be read.
-    Scanned(Option<ScanResult>),
+    /// The folder, and `.None` when it could not be read.
+    Scanned(str, Option<ScanResult>),
     Synced(Synced),
     Checked(Checked),
     /// Repositories that now have the commit that was new.
@@ -243,9 +243,9 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
         let got = try { Option.Some(asks.recv()?) } catch { _ => .None }
         let .Some(task) = got else { break }
         match move task {
-            Task.Scan(root) => {
-                let found = try { Option.Some(scan(root)?) } catch { _ => .None }
-                let sent = done.try_send(TaskDone.Scanned(move found))
+            Task.Scan(root, depth) => {
+                let found = try { Option.Some(scan_with_depth(root, depth)?) } catch { _ => .None }
+                let sent = done.try_send(TaskDone.Scanned(root.clone(), move found))
                 if sent is .Err(_) {
                     return
                 }

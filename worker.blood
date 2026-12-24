@@ -30,6 +30,8 @@ pub struct GitBatch {
     pub reads: Vec<ProjectRead>,
     /// A newer version of the app, or "".
     pub latest: str = "",
+    /// GitHub was asked for the newest version.
+    pub checked: bool = false,
 }
 
 /// Your author patterns across the job's repositories.
@@ -81,6 +83,14 @@ pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatc
         let got = try { Option.Some(jobs.recv()?) } catch { _ => .None }
         let .Some(job) = got else { break }
         let authors = job_authors(job)
+        // With nothing to read, as on a first run, still look for an update.
+        if job.targets.is_empty() && job.check_update {
+            let only = GitBatch { gen: job.gen, authors: authors.clone(), reads: Vec.new(), latest: latest_release(), checked: true }
+            let sent = done.try_send(move only)
+            if sent is .Err(_) {
+                return
+            }
+        }
         let from: u64 = 0
         while from < job.targets.len() {
             let to = if from + GIT_BATCH < job.targets.len() { from + GIT_BATCH } else { job.targets.len() }
@@ -88,6 +98,7 @@ pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatc
             // Asked once, with the last answers, so git is not held up by it.
             if job.check_update && to == job.targets.len() {
                 batch.latest = latest_release()
+                batch.checked = true
             }
             let sent = done.try_send(move batch)
             if sent is .Err(_) {

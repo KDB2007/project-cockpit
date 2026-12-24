@@ -563,7 +563,7 @@ fn home_page(mut v: ui.View<Msg>, s: State, lk: Look) {
                 section_head(mut v, "h", "Your projects", "View all", lk, Msg.GoProjects(0))
                 let idxs = shown(s)
                 if idxs.is_empty() {
-                    v.text("empty", empty_text(total), lk.body)
+                    v.text("empty", if s.scanning { "Looking for projects...".clone() } else { empty_text(total) }, lk.body)
                 } else {
                     card_grid(mut v, s, idxs, 1, lk)
                 }
@@ -695,6 +695,12 @@ fn settings_page(mut v: ui.View<Msg>, s: State, lk: Look) {
                 v.button_styled("choose", "Choose root", lk.btn, Msg.ChooseRoot)
                 v.button_styled("rescan", "Rescan now", lk.primary, Msg.Rescan)
             })
+            v.text("deep", "How many folders deep to look", lk.body)
+            v.row("depths", ui.Box { gap: 8.0 }, |mut v| {
+                for d in 2..MAX_DEPTH + 1 {
+                    v.button_styled(keyed("depth", d), num_text(d), if scan_depth(s.store) == d { lk.chip_on } else { lk.chip_off }, Msg.SetDepth(d))
+                }
+            })
         })
         v.col("editor", ui.Box { style: lk.panel, gap: 14.0 }, |mut v| {
             v.text("t", "Editor", lk.title)
@@ -727,7 +733,6 @@ fn settings_page(mut v: ui.View<Msg>, s: State, lk: Look) {
         v.col("store", ui.Box { style: lk.panel, gap: 12.0 }, |mut v| {
             v.text("t", "Saved data", lk.title)
             mono_row(mut v, "l1", "Store file", s.path.clone(), lk)
-            meta_row(mut v, "l2", "Scan depth", num_text(s.store.depth), lk)
             meta_row(mut v, "l3", "Projects saved", num_text(s.store.projects.len()), lk)
             meta_row(mut v, "l4", "Skipped folders", num_text(s.store.skipped), lk)
             meta_row(mut v, "l5", "Project cap", num_text(MAX_PROJECTS), lk)

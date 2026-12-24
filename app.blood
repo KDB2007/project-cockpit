@@ -61,6 +61,8 @@ pub enum Msg {
     FindSpace,
     /// Asks on the first press, moves to the Bin on the second.
     PressBin(str),
+    /// How many folders deep to look.
+    SetDepth(u64),
 }
 
 /// Everything the window draws.
@@ -130,6 +132,8 @@ pub struct State {
     pub had_cache: bool = false,
     /// The next job should look for a newer version.
     pub ask_update: bool = false,
+    /// The answer to that has not arrived yet.
+    pub update_pending: bool = false,
     /// A newer version that can be downloaded, or "".
     pub latest: str = "",
     /// The patterns that pick your commits out of a log.
@@ -367,6 +371,9 @@ fn State.git_job(s: State) -> GitJob {
 
 /// Take in a batch of answers from the worker.
 fn State.apply(mut s: State, batch: GitBatch) -> () needs { std.sys.Fs } {
+    if batch.checked {
+        s.update_pending = false
+    }
     if !batch.latest.is_empty() && s.store.check_updates {
         s.latest = batch.latest.clone()
     }
@@ -657,8 +664,8 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs, std.sys.
         selected: 0,
         status: "".clone(),
     }
-    // With projects already saved, open the window and scan behind it.
-    let behind = !s.root.is_empty() && !s.projects.is_empty()
+    // Open the window first and scan behind it.
+    let behind = !s.root.is_empty()
     if behind {
         s.now_ns = std.time.wall_ns()
     } else {
@@ -671,12 +678,13 @@ pub fn State.start(path: str) -> State needs { std.sys.Env, std.sys.Fs, std.sys.
     s.had_cache = !s.git.is_empty()
     if behind {
         s.scanning = true
-        s.tasks.push(Task.Scan(s.root.clone()))
+        s.tasks.push(Task.Scan(s.root.clone(), scan_depth(s.store)))
     } else {
         s.queue_git()
     }
     s.polling = true
     s.ask_update = s.store.check_updates
+    s.update_pending = s.ask_update
     if broken is .Some(copy) {
         s.status = line("The store file was unreadable. A copy is at", copy)
     }
@@ -708,7 +716,7 @@ pub fn State.rescan(mut s: State) -> () needs { std.sys.Fs } {
         return
     }
     s.status = "Scanning...".clone()
-    let scanned = try { scan(s.root)? } catch {
+    let scanned = try { scan_with_depth(s.root, scan_depth(s.store))? } catch {
         _ => {
             s.status = "Scan failed. Check the folder and its permissions.".clone()
             return
@@ -895,17 +903,13 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if !s.scanning && !s.root.is_empty() {
                 s.scanning = true
                 s.status = "Scanning...".clone()
-                s.tasks.push(Task.Scan(s.root.clone()))
+                s.tasks.push(Task.Scan(s.root.clone(), scan_depth(s.store)))
             }
         }
         Msg.ChooseRoot => {
             let picked = choose_root(s.root.clone())
             if picked is .Some(path) {
-                s.root = path
-                s.store.root = s.root.clone()
-                s.refresh()
-                s.queue_git()
-                s.start_polling(mut cmds)
+                s.use_root(path)
             }
         }
         Msg.GitStep => {
@@ -1005,6 +1009,7 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         Msg.GitPull => s.sync_panel(true),
         Msg.CheckOnline => s.check_online(),
         Msg.FindSpace => s.find_space(),
+        Msg.SetDepth(depth) => s.set_depth(depth),
         Msg.PressBin(path) => s.press_bin(path),
         Msg.WindowFocus(focused) => s.focus_changed(focused),
         Msg.GitPush => {

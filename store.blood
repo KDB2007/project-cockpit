@@ -264,3 +264,10 @@ pub fn default_path() -> str needs { std.sys.Env } {
     out.push("/Library/Application Support/ProjectCockpit/cockpit.json")
     out
 }
+
+/// How deep to look, whatever the file says.
+pub fn scan_depth(store: StoreFile) -> u64 {
+    if store.depth == 0 { DEFAULT_DEPTH } else if store.depth > MAX_DEPTH { MAX_DEPTH } else { store.depth }
+}
+
+pub const MAX_DEPTH: u64 = 5

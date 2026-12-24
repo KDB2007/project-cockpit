@@ -5,10 +5,40 @@ const REFRESH_GAP_NS: i64 = 30000000000
 
 /// Something is still on its way from a background thread.
 fn State.busy(s: State) -> bool {
-    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty() || s.space_looking || !s.space_busy.is_empty()
+    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty() || s.space_looking || !s.space_busy.is_empty() || s.update_pending
 }
 
 /// The window gained or lost focus. Coming back refreshes what is shown.
+/// Look in a newly chosen folder, without holding up the window.
+fn State.use_root(mut s: State, path: str) -> () needs { std.sys.Fs } {
+    s.root = path.clone()
+    s.store.root = path.clone()
+    s.projects = Vec.new()
+    s.selected = 0
+    s.details = false
+    s.git_queue = Vec.new()
+    s.save_quiet()
+    s.scan_again()
+}
+
+fn State.scan_again(mut s: State) {
+    if s.root.is_empty() {
+        return
+    }
+    s.scanning = true
+    s.status = "Scanning...".clone()
+    s.tasks.push(Task.Scan(s.root.clone(), scan_depth(s.store)))
+}
+
+fn State.set_depth(mut s: State, depth: u64) -> () needs { std.sys.Fs } {
+    if depth == scan_depth(s.store) || depth == 0 || depth > MAX_DEPTH {
+        return
+    }
+    s.store.depth = depth
+    s.save_quiet()
+    s.scan_again()
+}
+
 fn State.focus_changed(mut s: State, focused: bool) {
     let came_back = focused && !s.focused
     s.focused = focused
@@ -16,7 +46,7 @@ fn State.focus_changed(mut s: State, focused: bool) {
         return
     }
     s.scanning = true
-    s.tasks.push(Task.Scan(s.root.clone()))
+    s.tasks.push(Task.Scan(s.root.clone(), scan_depth(s.store)))
     // You may have just pulled in Terminal.
     if !s.news.is_empty() {
         let tips: Vec<Tip> = Vec.new()
@@ -83,16 +113,16 @@ fn State.sync_panel(mut s: State, pull: bool) {
 /// Take in what a background thread finished.
 fn State.apply_task(mut s: State, move done: TaskDone) -> () needs { std.sys.Fs } {
     match move done {
-        TaskDone.Scanned(found) => {
+        TaskDone.Scanned(root, found) => {
+            // The folder was changed while this was running: its own scan follows.
+            if root != s.root {
+                return
+            }
             s.scanning = false
             let .Some(result) = found else {
                 s.status = "Scan failed. Check the folder and its permissions.".clone()
                 // Git can still be asked about the projects already listed.
                 s.queue_git()
-                return
-            }
-            // The folder may have been changed while this was running.
-            if result.root != s.root {
                 return
             }
             let store = s.store.clone().after_scan(result, "".clone())

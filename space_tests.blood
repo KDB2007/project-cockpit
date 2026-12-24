@@ -124,3 +124,65 @@ test "a folder seen from two projects is named after the inner one" {
     s.add_junk(found)
     assert s.space.len() == 1 && s.space[0].label == "node_modules"
 }
+
+/// Run git in a test folder. The result is checked by what follows.
+fn git_in(path: str, args: [str]) needs { std.sys.Process } {
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(git_cmd(path, args))
+    let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+}
+
+fn under(base: str, rest: str) -> str {
+    std.path.join(base, rest)
+}
+
+fn offered(base: str, project: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let dir = under(base, project)
+    safe_to_remove(Junk { path: under(dir, "node_modules"), project: dir.clone(), label: "node_modules" })
+}
+
+test "only an untracked, real, rebuildable folder inside its project may be removed" {
+    provide { std.sys.Host } {
+        // A fresh folder on the real disk: the check asks git and reads links.
+        let base = "/private/tmp/cockpit-test-".clone()
+        std.text.push_i64(mut base, std.time.wall_ns())
+        for name in ["plain", "tracked", "linked", "bare", "keep"] {
+            std.sys.Fs.make_dir_all(under(base, name))?
+        }
+        for name in ["plain", "tracked", "linked"] {
+            std.sys.write_text(under(under(base, name), "package.json"), "{}")?
+        }
+        for name in ["plain", "tracked", "bare"] {
+            let modules = under(under(base, name), "node_modules")
+            std.sys.Fs.make_dir_all(modules)?
+            std.sys.write_text(under(modules, "x.js"), "x")?
+        }
+        std.sys.Fs.symlink(under(base, "keep"), under(under(base, "linked"), "node_modules"))?
+        git_in(under(base, "tracked"), ["init", "-q"])
+        git_in(under(base, "tracked"), ["add", "-f", "node_modules/x.js"])
+
+        // Not a repository at all.
+        assert offered(base, "plain")
+        // A repository that keeps none of it.
+        git_in(under(base, "plain"), ["init", "-q"])
+        assert offered(base, "plain")
+        assert !offered(base, "tracked")
+        assert !offered(base, "linked")
+        // No package.json to rebuild it from.
+        assert !offered(base, "bare")
+        // A real folder, but claimed by another project.
+        let stray = Junk { path: under(under(base, "plain"), "node_modules"), project: under(base, "tracked"), label: "node_modules" }
+        assert !safe_to_remove(stray)
+        // A refused folder stays where it is.
+        let kept = under(under(base, "tracked"), "node_modules")
+        assert !bin_junk(Junk { path: kept.clone(), project: under(base, "tracked"), label: "node_modules" }).is_empty()
+        assert std.sys.Fs.read_text(under(kept, "x.js"))? == "x"
+        // Only the folder made above.
+        let tidy = std.sys.command("/bin/rm")
+        std.sys.arg(mut tidy, "-rf")
+        std.sys.arg(mut tidy, base)
+        let cmds: Vec<std.sys.Command> = Vec.new()
+        cmds.push(move tidy)
+        let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    }
+}
