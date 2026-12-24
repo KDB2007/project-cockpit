@@ -56,13 +56,30 @@ fn state_word(xy: str) -> str {
     "changed".clone()
 }
 
-/// Read `git status --porcelain`: two letters, a space, the path.
+/// Read the file lines of `git status --porcelain=v2`. The path follows a
+/// fixed number of fields, so spaces in it are kept.
 pub fn parse_files(text: str) -> Vec<FileLine> {
     let out: Vec<FileLine> = Vec.new()
     for line in text.lines() {
-        if line.len() > 3 {
-            out.push(FileLine { state: state_word(line[0..2].clone()), path: line[3..].clone() })
+        let cols = line.split(" ")
+        let skip: u64 = if line.starts_with("1 ") { 8 } else if line.starts_with("2 ") { 9 } else if line.starts_with("u ") { 10 } else if line.starts_with("? ") { 1 } else { 0 }
+        if skip == 0 || cols.len() <= skip {
+            continue
         }
+        let parts: Vec<str> = Vec.new()
+        for k in skip..cols.len() {
+            parts.push(cols[k].clone())
+        }
+        let path = std.text.join(parts, " ")
+        // A rename is "new<tab>old".
+        let names = path.split("\t")
+        if names.len() == 2 {
+            path = names[1].clone()
+            path.push(" -> ")
+            path.push(names[0])
+        }
+        let state = if skip == 1 { "new".clone() } else { state_word(cols[1].clone()) }
+        out.push(FileLine { state: state, path: path })
     }
     out
 }
@@ -151,16 +168,16 @@ pub fn advice(g: GitInfo) -> str {
 /// Read one repository for the panel. Nothing is changed.
 pub fn read_repo(path: str) -> RepoDetail needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
-    cmds.push(git_cmd(path, ["status", "--porcelain"]))
+    cmds.push(git_cmd(path, ["status", "--porcelain=v2", "--branch"]))
     cmds.push(git_cmd(path, ["log", "-5", "--format=%h%x09%cr%x09%s"]))
     cmds.push(git_cmd(path, ["log", "-200", "--format=%h", "@{u}..HEAD"]))
     cmds.push(git_cmd(path, ["log", "-5", "--format=%h%x09%cr%x09%s", "HEAD..@{u}"]))
     cmds.push(git_cmd(path, ["remote", "get-url", "origin"]))
+    cmds.push(git_cmd(path, ["log", "-1", "--format=%cs%x09%s"]))
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
-    let summaries = read_git(one(path))
     let detail = RepoDetail {
         path: path.clone(),
-        info: summaries[0].clone(),
+        info: GitInfo { path: path.clone(), failed: true },
         files: Vec.new(),
         commits: Vec.new(),
         unpushed: Vec.new(),
@@ -168,11 +185,19 @@ pub fn read_repo(path: str) -> RepoDetail needs { std.sys.Process } {
     }
     if got is .Some(results) {
         if succeeded(results[0]) {
+            detail.info = parse_status(path, results[0].stdout)
             let all = parse_files(results[0].stdout)
             detail.file_count = all.len()
             for f in all {
                 if detail.files.len() < FILES_SHOWN {
                     detail.files.push(f.clone())
+                }
+            }
+            if succeeded(results[5]) {
+                let cols = results[5].stdout.trim().split("\t")
+                if cols.len() >= 2 {
+                    detail.info.last_date = cols[0].clone()
+                    detail.info.last_subject = cols[1].clone()
                 }
             }
         }
@@ -196,8 +221,8 @@ pub fn read_repo(path: str) -> RepoDetail needs { std.sys.Process } {
     detail
 }
 
-fn one(path: str) -> Vec<str> {
-    let out: Vec<str> = Vec.new()
-    out.push(path.clone())
-    out
+/// Pushing makes sense: the read worked, there is a remote branch that has not
+/// moved on, and there is something to send.
+pub fn pushable(g: GitInfo) -> bool {
+    !g.failed && g.upstream && !diverged(g) && g.ahead > 0
 }

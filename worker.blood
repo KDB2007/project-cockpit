@@ -95,3 +95,33 @@ pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatc
         }
     }
 }
+
+/// A request for one repository's details. `seq` tells old answers from new.
+pub struct RepoAsk {
+    pub seq: u64,
+    pub path: str,
+}
+
+pub struct RepoAnswer {
+    pub seq: u64,
+    pub detail: RepoDetail,
+}
+
+/// The panel's own thread, so a click never waits behind the full git read.
+pub fn repo_worker(asks: std.sync.Channel<RepoAsk>, done: std.sync.Channel<RepoAnswer>) needs { std.sys.Process } {
+    loop {
+        let got = try { Option.Some(asks.recv()?) } catch { _ => .None }
+        let .Some(ask) = got else { break }
+        // Only the newest request matters.
+        let newest = ask
+        loop {
+            let next = asks.try_recv()
+            let .Ok(later) = next else { break }
+            newest = move later
+        }
+        let sent = done.try_send(RepoAnswer { seq: newest.seq, detail: read_repo(newest.path) })
+        if sent is .Err(_) {
+            return
+        }
+    }
+}

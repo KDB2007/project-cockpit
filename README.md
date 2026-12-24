@@ -139,10 +139,13 @@ Press **Run** and it happens in a Terminal window.
 
 | Keys | What happens |
 |---|---|
-| ⌘K | Search |
-| ↑ ↓ | Move between projects |
-| Return | Open the selected project in Terminal |
-| Esc | Close the panel |
+| ⌘K | Search every project |
+| ↑ ↓ | Move between projects, or between search results |
+| Return | Open the highlighted search result. On the project lists, with nothing else open, open the selected project in Terminal |
+| Esc | Close the panel or search |
+
+Clicking outside the panel or search closes it too. Return does nothing while
+you are typing in a text box or while the project panel is open.
 
 ## Settings
 
@@ -157,8 +160,9 @@ Press **Run** and it happens in a Terminal window.
 not recognise what kind of project it is. Press **Rescan** after adding new
 ones.
 
-**The numbers look old.** When the app opens, it shows what it found last time
-and updates it a few seconds later. Press **Rescan** to read everything again. To check what is new online, use
+**The numbers look old.** When the app opens, it looks through your folder
+again, then shows what Git said last time while it asks Git again in the
+background. Press **Rescan** to read everything again. To check what is new online, use
 **Fetch** inside that project.
 
 **How do I update?** When a newer version is out, a **Download** button appears
@@ -200,8 +204,8 @@ The trade-off is that Blood is young, so some things took extra work.
 | Download size (`.dmg`) | 1.9 MB |
 | Installed app | 2.9 MB |
 | Outside packages | 3, all Blood's own interface packages |
-| App code | about 3,600 lines of Blood |
-| Automated tests | 70 |
+| App code | about 4,000 lines of Blood |
+| Automated tests | 82 |
 | Folder scan, 79 projects | under 0.2 seconds |
 | Git refresh, 40 repositories | a few seconds, in the background |
 

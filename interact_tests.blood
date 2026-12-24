@@ -1,0 +1,300 @@
+namespace cockpit
+
+// These drive the real drawing and the real message handler in a simulated
+// window. Messages that would start a program are recorded and not handled.
+
+fn live_draw(c: Clicked, mut v: ui.View<Msg>) {
+    draw(c.s, mut v)
+}
+
+fn live_on(mut c: Clicked, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    c.last = .Some(msg.clone())
+    let starts = match msg {
+        .OpenTerminal | .OpenFinder | .OpenEditor | .CopyPath | .OpenRemote | .GetUpdate | .GitFetch | .GitPull | .ChooseRoot | .Rescan => true,
+        .Run(_i) => true,
+        .Resume(_p) => true,
+        _ => false,
+    }
+    if !starts {
+        handle(mut c.s, move msg, mut cmds)
+    }
+    cmds
+}
+
+struct Win {
+    w: ui.Scene<Msg>,
+    app: Clicked,
+    clock: u64 = 0,
+}
+
+fn open_win(move s: State) -> Win {
+    let win = Win { w: ui.Scene.open<Msg>(4096, 1360.0, 860.0), app: Clicked { s: s } }
+    let sh = ui.FakeShell {}
+    win.w.prefer(.Instant)
+    let _ = win.w.step_with(win.app, mut sh, ui.OutlineText {}, live_draw)
+    win
+}
+
+fn Win.send(mut win: Win, move input: ui.Input) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    win.app.last = .None
+    win.w.input_with(mut win.app, input, live_draw, live_on)
+    let sh = ui.FakeShell {}
+    let _ = win.w.step_with(win.app, mut sh, ui.OutlineText {}, live_draw)
+}
+
+/// Let timers fire.
+fn Win.wait(mut win: Win) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    win.clock = win.clock + 1000000000u64
+    win.w.input_with(mut win.app, .Tick { now_ns: win.clock }, live_draw, live_on)
+    let sh = ui.FakeShell {}
+    let _ = win.w.step_with(win.app, mut sh, ui.OutlineText {}, live_draw)
+}
+
+fn Win.key(mut win: Win, key: ui.KeyIn) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    win.send(.Key { key, mods: ui.Mods {} })
+}
+
+fn Win.command_k(mut win: Win) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    win.send(.Key { key: ui.KeyIn.Char { ch: 107u32 }, mods: ui.Mods { cmd: true } })
+}
+
+fn Win.click(mut win: Win, x: f32, y: f32) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    win.send(.Move { x, y })
+    win.send(.Down { x, y })
+    win.send(.Up { x, y })
+}
+
+/// Click down a column until a text box takes the cursor and accepts typing.
+fn Win.enter_box(mut win: Win, x: f32, from: f32, to: f32) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    let y = from
+    while y < to {
+        win.click(x, y)
+        win.send(.Commit { text: "b" })
+        let typed = match win.app.last {
+            .Some(Msg.FilterChanged(_t)) => true,
+            .Some(Msg.NotesChanged(_t)) => true,
+            _ => false,
+        }
+        if typed {
+            return true
+        }
+        y = y + 10.0
+    }
+    false
+}
+
+test "Return opens Terminal on the lists but not while typing or elsewhere" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let win = open_win(state_with(five()))
+        win.key(.Enter)
+        assert win.app.last == .Some(Msg.OpenTerminal)
+
+        assert win.enter_box(1100.0, 40.0, 50.0)
+        win.key(.Enter)
+        assert win.app.last == .Some(Msg.Nothing)
+
+        let s = state_with(five())
+        s.page = 4
+        let settings = open_win(s)
+        settings.key(.Enter)
+        assert settings.app.last.is_none()
+    }
+}
+
+test "the search box is only on the project lists" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        for page in [2u8, 3u8, 5u8] {
+            let s = state_with(five())
+            s.page = page
+            let win = open_win(s)
+            assert !win.enter_box(1100.0, 40.0, 50.0)
+        }
+        let s = state_with(five())
+        s.filter = "b"
+        s.go(2, 0)
+        assert s.filter.is_empty()
+    }
+}
+
+test "command K gives a search that works from the keyboard" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let win = open_win(state_with(five()))
+        win.command_k()
+        assert win.app.s.palette_open
+        win.wait()
+        // Typing lands in the box without a click.
+        win.send(.Commit { text: "work" })
+        assert win.app.s.palette_q == "work"
+        win.key(.Down)
+        win.key(.Down)
+        win.key(.Up)
+        assert win.app.s.palette_sel == 1
+        win.key(.Enter)
+        assert !win.app.s.palette_open && win.app.s.details
+        assert selected_project(win.app.s) == .Some(1)
+
+        // Escape works with the cursor in the box.
+        win.key(.Escape)
+        assert !win.app.s.details
+        win.command_k()
+        win.wait()
+        win.send(.Commit { text: "zzz" })
+        win.key(.Enter)
+        assert win.app.s.palette_open && !win.app.s.details
+        win.key(.Escape)
+        assert !win.app.s.palette_open
+    }
+}
+
+test "the panel closes on Escape or an outside click and keeps inside clicks" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let s = state_with(five())
+        s.details = true
+        let win = open_win(s)
+        win.key(.Enter)
+        assert win.app.last.is_none()
+        // A blank part of the panel.
+        win.click(1076.0, 800.0)
+        assert win.app.s.details
+        win.key(.Escape)
+        assert !win.app.s.details
+
+        let again = state_with(five())
+        // Saving a note rebuilds the list from the store, so it needs them.
+        let saved = five()
+        for p in move saved {
+            again.store.projects.push(StoredProject.from_project(move p, false, ""))
+        }
+        again.path = "/no/such/folder/cockpit.json"
+        again.details = true
+        let notes = open_win(again)
+        assert notes.enter_box(1250.0, 250.0, 700.0)
+        notes.key(.Enter)
+        assert notes.app.last != .Some(Msg.OpenTerminal)
+        assert notes.app.s.details
+        notes.key(.Escape)
+        assert !notes.app.s.details
+
+        let third = state_with(five())
+        third.details = true
+        let outside = open_win(third)
+        outside.click(400.0, 400.0)
+        assert !outside.app.s.details
+
+        let fourth = state_with(five())
+        fourth.details = true
+        let search = open_win(fourth)
+        search.command_k()
+        assert search.app.s.palette_open
+    }
+}
+
+test "the search closes on an outside click and not on an inside one" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let s = state_with(five())
+        s.palette_open = true
+        let win = open_win(s)
+        win.click(408.0, 430.0)
+        assert win.app.s.palette_open
+        win.click(60.0, 800.0)
+        assert !win.app.s.palette_open
+    }
+}
+
+fn names(name: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    out.push(name.clone())
+    out
+}
+
+fn git_five() -> State {
+    let projects = five()
+    projects[1].kinds.push(Kind.Git)
+    projects[3].kinds.push(Kind.Git)
+    let s = state_with(projects)
+    s.details = true
+    s
+}
+
+fn answer(seq: u64, path: str, ahead: u64) -> RepoAnswer {
+    let detail = RepoDetail {
+        path: path.clone(),
+        info: GitInfo { path: path.clone(), upstream: true, ahead: ahead },
+        files: Vec.new(),
+        commits: Vec.new(),
+        unpushed: Vec.new(),
+        incoming: Vec.new(),
+    }
+    RepoAnswer { seq: seq, detail: detail }
+}
+
+test "the panel only shows the answer it is waiting for" {
+    let s = git_five()
+    s.git.push(GitInfo { path: "/work/b", changed: names("x.txt") })
+    s.sync_repo()
+    assert s.repo_path == "/work/b" && s.repo_loading && s.repo_ask && !s.can_push()
+    s.apply_repo(answer(s.repo_seq + 1, "/work/b", 2))
+    s.apply_repo(answer(s.repo_seq, "/work/d", 2))
+    assert s.repo.is_none() && s.repo_loading
+
+    // Move to another project before the first answer arrives.
+    let first = s.repo_seq
+    s.selected = 1
+    s.sync_repo()
+    s.apply_repo(answer(first, "/work/b", 2))
+    assert s.repo.is_none() && s.repo_path == "/work/d"
+
+    s.selected = 0
+    s.sync_repo()
+    s.apply_repo(answer(s.repo_seq, "/work/b", 2))
+    assert s.can_push() && !s.repo_loading
+    assert s.git[0].ahead == 2 && s.git[0].changed == names("x.txt")
+
+    // Refresh drops what was shown until the new read is in.
+    s.ask_repo()
+    assert s.repo.is_none() && !s.can_push()
+
+    s.details = false
+    let late = s.repo_seq
+    s.sync_repo()
+    s.apply_repo(answer(late, "/work/b", 2))
+    assert s.repo.is_none() && !s.repo_loading
+}
+
+test "push cannot be started while the panel is still reading" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let win = open_win(git_five())
+        win.app.s.sync_repo()
+        win.app.s.confirm_push = true
+        let sink = live_on(mut win.app, Msg.GitPush, move ui.Cmds.new<Msg>())
+        let _used = sink
+        assert !win.app.s.confirm_push
+    }
+}
+
+test "a picked project is found by position, not by its index" {
+    let s = state_with(five())
+    s.mode = 1
+    s.filter = "zzz"
+    s.pick(0)
+    assert s.page == 1 && selected_project(s) == .Some(0)
+}
+
+test "the panel worker answers and stops when the channels close" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let asks = std.sync.Channel<RepoAsk>.new(0)
+        let answers = std.sync.Channel<RepoAnswer>.new(0)
+        scope {
+            let worker = fork { repo_worker(asks, answers) }
+            let _sent = asks.try_send(RepoAsk { seq: 3, path: "/no/such/folder" })
+            let got = try { Option.Some(answers.recv()?) } catch { _ => .None }
+            let .Some(a) = got else { assert false; return }
+            assert a.seq == 3 && a.detail.info.failed
+            asks.close()
+            answers.close()
+            worker.join_ok()
+        }
+        std.sync.Channel.release(move asks)
+        std.sync.Channel.release(move answers)
+    }
+}

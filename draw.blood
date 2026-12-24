@@ -181,7 +181,7 @@ fn rule<Msg>(mut v: ui.View<Msg>, key: str, st: ui.StyleId) {
 }
 
 fn stat_card(mut v: ui.View<Msg>, key: str, title: str, num: str, note: str, warn: bool, lk: Look, move msg: Option<Msg> = .None) {
-    v.col(key, ui.Box { w: ui.Sizing.Fixed { pt: 208.0 }, h: ui.Sizing.Fixed { pt: 76.0 }, gap: 4.0 }, |mut v| {
+    v.col(key, ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fixed { pt: 76.0 }, gap: 4.0 }, |mut v| {
         if msg is .Some(m) {
             v.on_click(m.clone())
         }
@@ -314,9 +314,14 @@ fn header(mut v: ui.View<Msg>, s: State, lk: Look) {
         })
         if !s.root.is_empty() {
             v.row("tools", ui.Box { w: ui.Sizing.Fixed { pt: 360.0 }, gap: 8.0, justify: ui.Justify.End }, |mut v| {
-                v.col("find", ui.Box { w: ui.Sizing.Fixed { pt: 260.0 } }, |mut v| {
-                    v.field("filter", "Search projects", s.filter.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.FilterChanged(text))
-                })
+                // Only the project lists can be searched from here.
+                if s.page <= 1 {
+                    v.col("find", ui.Box { w: ui.Sizing.Fixed { pt: 260.0 } }, |mut v| {
+                        v.field("filter", "Search projects", s.filter.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.FilterChanged(text))
+                        // Return while typing must not open Terminal.
+                        v.on_key(ui.KeyIn.Enter, ui.Mods {}, Msg.Nothing)
+                    })
+                }
                 v.button_styled("rescan", "Rescan", lk.btn, Msg.Rescan)
             })
         }
@@ -712,13 +717,27 @@ fn settings_page(mut v: ui.View<Msg>, s: State, lk: Look) {
 }
 
 fn help_page(mut v: ui.View<Msg>, lk: Look) {
-    v.col("help", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
-        v.text("t", "Keys", lk.title)
-        meta_row(mut v, "k1", "Search panel", "⌘K", lk)
-        meta_row(mut v, "k2", "Move selection", "↑ / ↓", lk)
-        meta_row(mut v, "k3", "Open Terminal", "Enter", lk)
-        meta_row(mut v, "k4", "Close a panel", "Esc", lk)
-        v.text("d", "Click a card for its overview, git status and run commands.", lk.body)
+    v.scroll("help", ui.Box { h: ui.Sizing.Fill, gap: 14.0 }, |mut v| {
+        v.col("keys", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
+            v.text("t", "Keys", lk.title)
+            meta_row(mut v, "k1", "⌘K", "Search every project", lk)
+            meta_row(mut v, "k2", "↑ / ↓", "Move between projects or search results", lk)
+            meta_row(mut v, "k3", "Return", "Open the search result. On the project lists, open Terminal", lk)
+            meta_row(mut v, "k4", "Esc", "Close the panel. Clicking outside it does the same", lk)
+        })
+        v.col("panel", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
+            v.text("t", "Project panel", lk.title)
+            v.text("d", "Click a project to open it.", lk.body)
+            meta_row(mut v, "t1", "Overview", "Folder, branch, open buttons, pin and notes", lk)
+            meta_row(mut v, "t2", "Git", "Changed files, recent commits, Fetch, Pull and Push", lk)
+            meta_row(mut v, "t3", "Run", "The commands found in the project", lk)
+        })
+        v.col("filters", ui.Box { style: lk.panel, w: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
+            v.text("t", "Project filters", lk.title)
+            meta_row(mut v, "f1", "Pinned", "Projects you pinned", lk)
+            meta_row(mut v, "f2", "Recent", "Most recently changed first", lk)
+            meta_row(mut v, "f3", "Unsaved work", "Changes not committed or not pushed", lk)
+        })
     })
 }
 
@@ -861,14 +880,22 @@ fn run_tab(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
 
 fn drawer(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
     v.row("veil", ui.Box { style: lk.scrim, w: ui.Sizing.Fill, h: ui.Sizing.Fill, justify: ui.Justify.End, pad: ui.Insets.all(14.0) }, |mut v| {
+        // A click on the dark area closes the panel.
+        v.on_click(Msg.CloseDetails)
+        // Shortcuts must be declared inside the overlay to work while it is up.
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Dismiss)
+        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.PaletteOpen)
+        v.key(ui.KeyIn.Char { ch: 75u32 }, ui.Mods { cmd: true }, Msg.PaletteOpen)
         v.col("drawer", ui.Box { style: lk.drawer, w: ui.Sizing.Fixed { pt: 540.0 }, h: ui.Sizing.Fill, gap: 16.0 }, |mut v| {
+            // Takes clicks on the panel's blank parts, so they do not close it.
+            v.on_click(Msg.Nothing)
             v.row("top", ui.Box { w: ui.Sizing.Fill, justify: ui.Justify.SpaceBetween, align: ui.Align.Center }, |mut v| {
                 v.text("n", s.projects[i].name.clone(), lk.title)
                 v.button_styled("close", "Close", lk.btn, Msg.CloseDetails)
             })
             v.row("tabs", ui.Box { gap: 4.0 }, |mut v| {
                 tab_button(mut v, "t0", "Overview", 0, s, lk)
-                if s.repo is .Some(_r) {
+                if s.projects[i].has_kind(.Git) {
                     tab_button(mut v, "t1", "Git", 1, s, lk)
                 }
                 tab_button(mut v, "t2", "Run", 2, s, lk)
@@ -883,6 +910,8 @@ fn drawer(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
                 } else if s.tab == 1 {
                     if s.repo is .Some(r) {
                         git_tab(mut v, s, r, lk)
+                    } else {
+                        v.text("reading", "Reading Git…", lk.body)
                     }
                 } else {
                     overview_tab(mut v, s, i, lk)
@@ -894,15 +923,24 @@ fn drawer(mut v: ui.View<Msg>, s: State, i: u64, lk: Look) {
 
 fn palette(mut v: ui.View<Msg>, s: State, lk: Look) {
     v.col("veil_p", ui.Box { style: lk.scrim, w: ui.Sizing.Fill, h: ui.Sizing.Fill, justify: ui.Justify.Center, align: ui.Align.Center }, |mut v| {
+        v.on_click(Msg.PaletteClose)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Dismiss)
+        v.key(ui.KeyIn.Up, ui.Mods {}, Msg.PaletteUp)
+        v.key(ui.KeyIn.Down, ui.Mods {}, Msg.PaletteDown)
+        v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.PaletteAccept)
         v.col("pal", ui.Box { style: lk.drawer, w: ui.Sizing.Fixed { pt: 560.0 }, gap: 8.0 }, |mut v| {
+            v.on_click(Msg.Nothing)
             v.field("pq", "Search projects", s.palette_q.clone(), ui.FieldSpec { style: lk.search }, |move text| Msg.PaletteChanged(text))
-            let hits = visible(s.projects, s.palette_q)
-            let lim = if hits.len() > 8 { 8 } else { hits.len() }
-            for k in 0..lim {
+            let hits = palette_hits(s)
+            for k in 0..hits.len() {
                 let pi = hits[k]
-                v.button_box(keyed("hit", k), row_label(s.projects[pi]), ui.Sizing.Fill, ui.Sizing.Hug, lk.row_off, Msg.PickProject(pi))
+                let st = if k == s.palette_sel { lk.row_on } else { lk.row_off }
+                v.button_box(keyed("hit", k), row_label(s.projects[pi]), ui.Sizing.Fill, ui.Sizing.Hug, st, Msg.PickProject(pi))
             }
-            v.text("hint", "Esc closes this panel.", lk.tiny)
+            if hits.is_empty() {
+                v.text("none", "No projects match this search.", lk.body)
+            }
+            v.text("hint", "↑ ↓ to choose · Return to open · Esc to close", lk.tiny)
         })
     })
 }
@@ -943,9 +981,13 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
             palette(mut v, s, lk)
         }
     })
+    // While the panel or search is open these are ignored: each has its own.
     v.key(ui.KeyIn.Up, ui.Mods {}, Msg.Up)
     v.key(ui.KeyIn.Down, ui.Mods {}, Msg.Down)
-    v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenTerminal)
+    // Return opens Terminal only where a project is visibly selected.
+    if !s.root.is_empty() && s.page <= 1 {
+        v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.OpenTerminal)
+    }
     v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Dismiss)
     v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.PaletteOpen)
     v.key(ui.KeyIn.Char { ch: 75u32 }, ui.Mods { cmd: true }, Msg.PaletteOpen)

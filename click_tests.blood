@@ -36,7 +36,7 @@ test "a click anywhere on a project card picks that project" {
     assert click_home(380.0, 520.0) == .Some(Msg.PickProject(3))
 }
 
-test "a click anywhere on the unsaved work figure lists those projects" {
-    assert click_home(880.0, 100.0) == .Some(Msg.GoProjects(3))
-    assert click_home(1060.0, 155.0) == .Some(Msg.GoProjects(3))
+test "the four figures fill the width, and unsaved work lists its projects" {
+    assert click_home(1070.0, 100.0) == .Some(Msg.GoProjects(3))
+    assert click_home(1310.0, 155.0) == .Some(Msg.GoProjects(3))
 }

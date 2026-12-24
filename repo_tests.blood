@@ -1,13 +1,13 @@
 namespace cockpit
 
 test "parse_files names each state" {
-    let got = parse_files(" M app.blood\n?? new.txt\nD  gone.txt\nUU both.txt\nR  a -> b\n")
+    let got = parse_files("# branch.head main\n1 .M N... 100644 100644 100644 a1 a1 app.blood\n? new file.txt\n1 D. N... 100644 000000 000000 a1 00 gone.txt\nu UU N... 100644 100644 100644 100644 a1 a2 a3 both.txt\n2 R. N... 100644 100644 100644 a1 a1 R100 b\ta\n")
     assert got.len() == 5
     assert got[0].state == "changed" && got[0].path == "app.blood"
-    assert got[1].state == "new"
+    assert got[1].state == "new" && got[1].path == "new file.txt"
     assert got[2].state == "deleted"
     assert got[3].state == "conflict"
-    assert got[4].state == "renamed"
+    assert got[4].state == "renamed" && got[4].path == "a -> b"
 }
 
 test "parse_log reads hash, age and subject" {

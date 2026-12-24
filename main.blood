@@ -11,20 +11,28 @@ pub fn main() -> u8 {
 fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost, std.tasks.Tasks } {
     let jobs = std.sync.Channel<GitJob>.new(0)
     let done = std.sync.Channel<GitBatch>.new(0)
+    let asks = std.sync.Channel<RepoAsk>.new(0)
+    let answers = std.sync.Channel<RepoAnswer>.new(0)
     scope {
         let worker = fork { git_worker(jobs, done) }
-        window(jobs, done)
+        let panel = fork { repo_worker(asks, answers) }
+        window(jobs, done, asks, answers)
         jobs.close()
         done.close()
+        asks.close()
+        answers.close()
         worker.join_ok()
+        panel.join_ok()
     }
+    std.sync.Channel.release(move asks)
+    std.sync.Channel.release(move answers)
     std.sync.Channel.release(move jobs)
     std.sync.Channel.release(move done)
     0
 }
 
 /// The window loop. It is `ui.app.run` plus the bundled fonts.
-fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost } {
+fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks: std.sync.Channel<RepoAsk>, answers: std.sync.Channel<RepoAnswer>) needs { std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host, ui.WindowHost } {
     let state = State.start(default_path())
     let r = ui.app.Runner.open<ui.app.Main, Msg>()
     defer r.close()
@@ -57,6 +65,15 @@ fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>) need
             let got = done.try_recv()
             let .Ok(batch) = got else { break }
             state.inbox.push(move batch)
+        }
+        if state.repo_ask {
+            state.repo_ask = false
+            let _asked = asks.try_send(RepoAsk { seq: state.repo_seq, path: state.repo_path.clone() })
+        }
+        loop {
+            let got = answers.try_recv()
+            let .Ok(answer) = got else { break }
+            state.repo_inbox.push(move answer)
         }
         if !git_started {
             git_started = r.send(mut state, ui.app.MAIN, Msg.GitStep, |mut s, move msg, mut cmds| { handle(mut s, move msg, mut cmds) })

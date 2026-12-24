@@ -1,7 +1,7 @@
 namespace cockpit
 
 /// This build's version. `packaging/release.sh` checks it matches package.blood.
-pub const APP_VERSION: str = "0.2.0"
+pub const APP_VERSION: str = "0.2.1"
 
 /// Where new versions are downloaded from. The button opens this fixed page,
 /// never an address read from the network.
