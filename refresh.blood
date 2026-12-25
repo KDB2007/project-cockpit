@@ -169,11 +169,8 @@ fn State.apply_task(mut s: State, move done: TaskDone) -> () needs { std.sys.Fs 
             }
         }
         TaskDone.Space(found) => {
-            s.space_done = found.done
-            s.add_junk(found.found)
-            if found.done >= found.total {
-                s.space_looking = false
-            }
+            s.space_held.push(move found)
+            s.take_space()
         }
         TaskDone.Binned(path, problem) => s.binned(path, problem),
         TaskDone.History(found) => s.apply_history(move found),

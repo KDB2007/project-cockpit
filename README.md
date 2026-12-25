@@ -181,13 +181,16 @@ you are typing in a text box or while the project panel is open.
 
 Old projects keep large folders that their tools can make again, such as
 installed packages and build output. Open **Free up space** and press **Look for
-space**. It lists them with their size and when you last worked on the project.
+space**. Folders appear as soon as they are found, marked **Measuring...**, then
+get their size and move into order, largest first. Some then leave the list:
+those under 10 MB and those Git keeps files in.
 
-- Press **Move to Bin** twice to remove one. Nothing is chosen for you.
+- Press **Move to Bin** twice to remove one. Nothing is chosen for you. The list
+  holds still while a folder waits for its second press.
 - They go to the Bin, so you can put them back. The space is freed when you
   empty it.
-- A folder is only listed when the file needed to rebuild it is there, and never
-  when Git keeps a file inside it.
+- A folder is only listed when the file needed to rebuild it is there. It can
+  only be moved once it is measured and Git keeps no file inside it.
 - For Python environments, packages you installed by hand and did not write into
   the project's requirements will not come back by themselves.
 

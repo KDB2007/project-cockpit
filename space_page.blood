@@ -27,6 +27,7 @@ fn State.find_space(mut s: State) {
         places.push(Place { path: s.projects[i].path.clone(), touched_ns: s.projects[i].modified_ns })
     }
     s.space = Vec.new()
+    s.space_held = Vec.new()
     s.space_looking = true
     s.space_looked = true
     s.space_done = 0
@@ -37,7 +38,8 @@ fn State.find_space(mut s: State) {
 
 /// The first press asks, the second moves the folder to the Bin.
 fn State.press_bin(mut s: State, path: str) {
-    if !s.space_busy.is_empty() {
+    // A folder that is still being measured has not passed the checks.
+    if !s.space_busy.is_empty() || !s.measured(path) {
         return
     }
     if s.space_confirm != path {
@@ -55,39 +57,108 @@ fn State.press_bin(mut s: State, path: str) {
     }
 }
 
-/// Add what was found, keeping the largest first. A folder inside two projects
-/// is listed once.
+fn State.measured(s: State, path: str) -> bool {
+    for j in s.space {
+        if j.path == path {
+            return !j.measuring
+        }
+    }
+    false
+}
+
+/// Take in what looking found, unless a folder is waiting for its second
+/// press: then no row may move, so it waits too.
+fn State.take_space(mut s: State) {
+    if !s.space_confirm.is_empty() {
+        return
+    }
+    let held = std.mem.take(mut s.space_held)
+    for step in held {
+        s.space_done = step.done
+        s.add_junk(step.found)
+        s.drop_unfit(step.gone)
+        if step.done >= step.total {
+            s.space_looking = false
+        }
+    }
+}
+
+/// Add what was found: measured folders largest first, then the ones still
+/// being measured. A folder inside two projects is listed once.
 fn State.add_junk(mut s: State, found: Vec<Junk>) {
     for j in found {
-        let at: u64 = s.space.len()
-        let known = false
+        let known: u64 = s.space.len()
         for k in 0..s.space.len() {
             if s.space[k].path == j.path {
-                known = true
-                // Name the project closest to the folder.
-                if j.project.len() > s.space[k].project.len() {
-                    s.space[k] = j.clone()
-                }
-            }
-            if at == s.space.len() && s.space[k].kb < j.kb {
-                at = k
+                known = k
             }
         }
-        if known {
+        if known == s.space.len() {
+            s.place_junk(j.clone())
             continue
         }
-        let next: Vec<Junk> = Vec.new()
-        for k in 0..s.space.len() {
-            if k == at {
-                next.push(j.clone())
-            }
-            next.push(s.space[k].clone())
+        let old = s.space[known].clone()
+        // Name the project closest to the folder.
+        let best = if j.project.len() > old.project.len() { j.clone() } else { old.clone() }
+        if old.measuring && !j.measuring {
+            // Its size is known now, so it moves up to its place.
+            best.kb = j.kb
+            best.measuring = false
+            s.remove_junk(known)
+            s.place_junk(move best)
+        } else if old.measuring == j.measuring {
+            s.space[known] = move best
         }
-        if at == s.space.len() {
+    }
+}
+
+fn State.place_junk(mut s: State, move j: Junk) {
+    let at: u64 = s.space.len()
+    if !j.measuring {
+        for k in 0..s.space.len() {
+            if s.space[k].measuring || s.space[k].kb < j.kb {
+                at = k
+                break
+            }
+        }
+    }
+    if at == s.space.len() {
+        s.space.push(move j)
+        return
+    }
+    let next: Vec<Junk> = Vec.new()
+    for k in 0..s.space.len() {
+        if k == at {
             next.push(j.clone())
         }
-        s.space = next
+        next.push(s.space[k].clone())
     }
+    s.space = next
+}
+
+fn State.remove_junk(mut s: State, at: u64) {
+    let kept: Vec<Junk> = Vec.new()
+    for k in 0..s.space.len() {
+        if k != at {
+            kept.push(s.space[k].clone())
+        }
+    }
+    s.space = kept
+}
+
+/// Take away folders that did not pass. One that another project's look
+/// already passed stays.
+fn State.drop_unfit(mut s: State, gone: Vec<str>) {
+    if gone.is_empty() {
+        return
+    }
+    let kept: Vec<Junk> = Vec.new()
+    for j in s.space {
+        if !(j.measuring && gone.contains(j.path)) {
+            kept.push(j.clone())
+        }
+    }
+    s.space = kept
 }
 
 fn State.binned(mut s: State, path: str, problem: str) {
@@ -156,10 +227,11 @@ fn space_page(mut v: ui.View<Msg>, s: State, lk: Look) {
                     v.text("n", title, lk.name)
                     v.text("w", line("Project last worked on", ago_text(s.space[k].touched_ns, s.now_ns)), lk.tiny)
                 })
-                v.text("kb", size_text(s.space[k].kb), lk.body)
+                let measuring = s.space[k].measuring
+                v.text("kb", if measuring { "".clone() } else { size_text(s.space[k].kb) }, lk.body)
                 let path = s.space[k].path.clone()
-                let label = if s.space_busy == path { "Moving..." } else if s.space_confirm == path { "Press again" } else { "Move to Bin" }
-                v.button_styled("bin", label, if s.space_confirm == path { lk.primary } else { lk.btn }, Msg.PressBin(path.clone()))
+                let label = if measuring { "Measuring..." } else if s.space_busy == path { "Moving..." } else if s.space_confirm == path { "Press again" } else { "Move to Bin" }
+                v.button_styled("bin", label, if s.space_confirm == path { lk.primary } else { lk.btn }, if measuring { Msg.Nothing } else { Msg.PressBin(path.clone()) })
             })
         }
         if s.space.len() > rows {

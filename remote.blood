@@ -60,7 +60,10 @@ pub enum TaskDone {
 pub struct Space {
     pub done: u64,
     pub total: u64,
+    /// Folders just found, or just measured and worth offering.
     pub found: Vec<Junk>,
+    /// Paths that were measured and are not to be offered.
+    pub gone: Vec<str>,
 }
 
 /// Repositories asked about at once.
@@ -284,16 +287,30 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
                 }
             }
             Task.FindSpace(places) => {
+                // Every folder is named before any is measured: finding is
+                // quick, measuring is not.
+                let steps: Vec<Vec<Junk>> = Vec.new()
                 let from: u64 = 0
-                loop {
+                while from < places.len() {
                     let to = if from + 4 < places.len() { from + 4 } else { places.len() }
-                    let found = junk_in(places, from, to)
-                    let sent = done.try_send(TaskDone.Space(Space { done: to, total: places.len(), found: found }))
+                    let found = candidates(places, from, to)
+                    let sent = done.try_send(TaskDone.Space(Space { done: 0, total: places.len(), found: found.clone(), gone: Vec.new() }))
                     if sent is .Err(_) {
                         return
                     }
+                    steps.push(move found)
                     from = to
-                    if from >= places.len() {
+                }
+                let step: u64 = 0
+                loop {
+                    let to = if (step + 1) * 4 < places.len() { (step + 1) * 4 } else { places.len() }
+                    let got = if step < steps.len() { measure(steps[step]) } else { Measured { kept: Vec.new(), gone: Vec.new() } }
+                    let sent = done.try_send(TaskDone.Space(Space { done: to, total: places.len(), found: got.kept.clone(), gone: got.gone.clone() }))
+                    if sent is .Err(_) {
+                        return
+                    }
+                    step = step + 1
+                    if to >= places.len() {
                         break
                     }
                 }
