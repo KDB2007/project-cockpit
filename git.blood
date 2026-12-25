@@ -93,20 +93,33 @@ fn succeeded(o: std.sys.Output) -> bool {
     o.status is std.sys.Exit.Code { code: 0 }
 }
 
+/// The value of `key` in `git config --get-regexp` output. The last one wins,
+/// as it does for git itself.
+pub fn config_value(text: str, key: str) -> str {
+    let prefix = key.clone()
+    prefix.push(" ")
+    let out = "".clone()
+    for line in text.lines() {
+        if line.starts_with(prefix) {
+            out = line[prefix.len()..].trim().clone()
+        }
+    }
+    out
+}
+
 /// Your author patterns, from git's settings for each repository.
 pub fn read_authors(paths: Vec<str>, extra: str) -> Vec<str> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
     for p in paths {
-        cmds.push(git_cmd(p, ["config", "user.email"]))
-        cmds.push(git_cmd(p, ["config", "user.name"]))
+        cmds.push(git_cmd(p, ["config", "--get-regexp", "^user\\.(email|name)$"]))
     }
     let emails: Vec<str> = Vec.new()
     let names: Vec<str> = Vec.new()
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
     if got is .Some(results) {
         for i in 0..paths.len() {
-            emails.push(results[2 * i].stdout.trim().clone())
-            names.push(results[2 * i + 1].stdout.trim().clone())
+            emails.push(config_value(results[i].stdout, "user.email"))
+            names.push(config_value(results[i].stdout, "user.name"))
         }
     }
     author_patterns(emails, names, extra)
