@@ -1,0 +1,119 @@
+namespace cockpit
+
+// Typed text: written at once without stalling, fully saved when typing stops,
+// the panel closes, the window loses focus or the app quits.
+
+fn one_project_state() -> State {
+    let s = state_with(five())
+    let saved = s.projects.clone()
+    for p in move saved {
+        s.store.projects.push(StoredProject.from_project(move p, false, "".clone()))
+    }
+    s.details = true
+    s
+}
+
+fn deliver(mut s: State, move msg: Msg) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    let cmds = ui.Cmds.new<Msg>()
+    handle(mut s, move msg, mut cmds)
+}
+
+fn saved_notes(s: State) -> str needs { std.sys.Fs } {
+    let (_pinned, notes) = load(s.path).flags_for(s.current_path() ?? "".clone())
+    notes
+}
+
+test "each keystroke is on disk at once and the pause makes the full save" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        provide { std.sys.MemFs } {
+            let s = one_project_state()
+            deliver(mut s, Msg.NotesChanged("h"))
+            deliver(mut s, Msg.NotesChanged("hi"))
+            assert saved_notes(s) == "hi"
+            assert !std.sys.Fs.exists("/data/cockpit.json.tmp")?
+            assert s.unflushed && s.typed == 2
+
+            // The first keystroke's pause was overtaken by the second.
+            deliver(mut s, Msg.TypingPause(1))
+            assert s.unflushed
+            deliver(mut s, Msg.TypingPause(2))
+            assert !s.unflushed
+            assert saved_notes(s) == "hi"
+        }
+    }
+}
+
+test "closing the panel or leaving the window makes the full save" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        provide { std.sys.MemFs } {
+            let s = one_project_state()
+            deliver(mut s, Msg.NotesChanged("one"))
+            deliver(mut s, Msg.CloseDetails)
+            assert !s.unflushed
+
+            s.details = true
+            deliver(mut s, Msg.NotesChanged("two"))
+            deliver(mut s, Msg.Dismiss)
+            assert !s.unflushed
+
+            deliver(mut s, Msg.EmailsChanged("me@example.com"))
+            assert s.unflushed
+            assert load(s.path).emails == "me@example.com"
+            deliver(mut s, Msg.WindowFocus(false))
+            assert !s.unflushed
+        }
+    }
+}
+
+test "a pause does not withdraw a push waiting to be confirmed" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        provide { std.sys.MemFs } {
+            let s = one_project_state()
+            // The panel is already showing the selected project.
+            s.repo_path = s.current_path() ?? "".clone()
+            s.confirm_push = true
+            s.space_confirm = "/work/a/target".clone()
+            deliver(mut s, Msg.TypingPause(0))
+            assert s.confirm_push
+            assert s.space_confirm == "/work/a/target"
+        }
+    }
+}
+
+test "a failed write shows in the status, keeps the old file and is tried again" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        provide { std.sys.MemFs } {
+            let s = one_project_state()
+            deliver(mut s, Msg.NotesChanged("kept"))
+            deliver(mut s, Msg.TypingPause(1))
+
+            // A folder where the temporary file goes makes every write fail.
+            std.sys.Fs.make_dir_all("/data/cockpit.json.tmp")?
+            deliver(mut s, Msg.NotesChanged("kept and more"))
+            assert s.status == "Could not save the store file."
+            assert saved_notes(s) == "kept"
+            deliver(mut s, Msg.TypingPause(2))
+            assert s.unflushed
+
+            std.sys.Fs.remove_tree("/data/cockpit.json.tmp")?
+            // What `main` does when the app quits.
+            s.flush()
+            assert !s.unflushed
+            assert saved_notes(s) == "kept and more"
+        }
+    }
+}
+
+test "a typed save replaces a longer temporary file left behind" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/data")?
+        let long = "x".clone()
+        for _i in 0..12 {
+            let again = long.clone()
+            long.push(again)
+        }
+        std.sys.write_text("/data/cockpit.json.tmp", long)?
+        save_typed("/data/cockpit.json", StoreFile.empty())?
+        assert load("/data/cockpit.json") == StoreFile.empty()
+    }
+}

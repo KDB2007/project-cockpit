@@ -257,6 +257,37 @@ pub fn save(path: str, s: StoreFile) -> () needs { std.sys.Fs } fails { std.sys.
     std.sys.Fs.rename(tmp, path)?
 }
 
+/// The same file, written fast enough to run on every keystroke. It still never
+/// leaves a half-written file, but it does not push the drive's cache to disk,
+/// so a power cut may bring back the file from just before. Follow it with
+/// `save` once typing pauses.
+pub fn save_typed(path: str, s: StoreFile) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+    let parent = try { Option.Some(std.path.parent(path)?) } catch { _ => .None }
+    if parent is .Some(dir) {
+        std.sys.Fs.make_dir_all(dir)?
+    }
+    let tmp = path.clone()
+    tmp.push(".tmp")
+    let text = std.bytes.Bytes.new()
+    text.push_str(std.json.encode(s))
+    let bytes = std.bytes.Bytes.into_vec(move text)
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(tmp), std.sys.OpenHow.Truncate, FILE_MODE)?
+    let failed: Option<std.sys.IoError> = try {
+        std.sys.Fs.write_all(fd, bytes)?
+        // The bytes reach the drive before the rename does.
+        std.sys.Fs.sync(fd, std.os.SyncMode.Ordered)?
+        .None
+    } catch { e => .Some(e) }
+    std.sys.Fs.close(move fd)?
+    if failed is .Some(e) {
+        fail e
+    }
+    std.sys.Fs.rename(tmp, path)?
+}
+
+/// Only you may read the store file (0600), as with `save`.
+const FILE_MODE: u32 = 384
+
 /// Where the store lives: ~/Library/Application Support/ProjectCockpit/cockpit.json
 pub fn default_path() -> str needs { std.sys.Env } {
     let home = std.sys.Env.var("HOME") ?? "".clone()

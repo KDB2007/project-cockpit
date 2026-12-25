@@ -55,6 +55,8 @@ pub enum Msg {
     PaletteFocus,
     /// The window gained or lost focus.
     WindowFocus(bool),
+    /// Typing may have paused since the edit with this number.
+    TypingPause(u64),
     /// Ask which projects have something new online.
     CheckOnline,
     /// Look for folders that can be rebuilt.
@@ -94,6 +96,10 @@ pub struct State {
     pub range: u8 = 2,
     /// True while the details panel of the selected project is open.
     pub details: bool = false,
+    /// Typed text is on screen that has not had a full save yet.
+    pub unflushed: bool = false,
+    /// Counts typed edits, so only the last one's pause saves.
+    pub typed: u64 = 0,
     /// Wall clock at the last message, in ns since 1970. 0 means unknown.
     pub now_ns: i64 = 0,
     /// Wall clock of the last scan that worked. 0 means none yet.
@@ -714,6 +720,31 @@ fn State.save_quiet(mut s: State) -> () needs { std.sys.Fs } {
     let ok = try { Option.Some(save(s.path, s.store.clone())?) } catch { _ => .None }
     if ok.is_none() {
         s.status = "Could not save the store file.".clone()
+    } else {
+        s.unflushed = false
+    }
+}
+
+/// How long typing has to stop before the full save.
+const TYPING_PAUSE_MS: i64 = 1000
+
+/// Save after one keystroke without stalling the window, and ask to be told
+/// when typing stops.
+fn State.save_typing(mut s: State, mut cmds: ui.Cmds<Msg>) -> () needs { std.sys.Fs } {
+    let ok = try { Option.Some(save_typed(s.path, s.store)?) } catch { _ => .None }
+    if ok.is_none() {
+        s.status = "Could not save the store file.".clone()
+    }
+    s.unflushed = true
+    s.typed = s.typed + 1
+    cmds.after(std.time.millis(TYPING_PAUSE_MS), Msg.TypingPause(s.typed))
+}
+
+/// The full save for typed text, when one is still owed. A failure is tried
+/// again at the next chance.
+fn State.flush(mut s: State) -> () needs { std.sys.Fs } {
+    if s.unflushed {
+        s.save_quiet()
     }
 }
 
@@ -829,11 +860,11 @@ fn count_notes(s: State) -> u64 {
 pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
     s.now_ns = std.time.wall_ns()
     // Any other action withdraws a push that is waiting to be confirmed.
-    if !(msg is .GitPush) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) {
+    if !(msg is .GitPush) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) && !(msg is .TypingPause(_)) {
         s.confirm_push = false
     }
     // A folder waiting to be confirmed is forgotten on any other action.
-    if !(msg is .PressBin(_)) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) {
+    if !(msg is .PressBin(_)) && !(msg is .GitStep) && !(msg is .WindowFocus(_)) && !(msg is .TypingPause(_)) {
         s.space_confirm = "".clone()
     }
     match move msg {
@@ -852,8 +883,12 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         }
         Msg.SetRange(i) => s.range = i,
         Msg.OpenDetails => s.details = true,
-        Msg.CloseDetails => s.details = false,
+        Msg.CloseDetails => {
+            s.details = false
+            s.flush()
+        }
         Msg.Dismiss => {
+            s.flush()
             if s.palette_open {
                 s.palette_open = false
             } else {
@@ -961,7 +996,7 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         }
         Msg.EmailsChanged(text) => {
             s.store.emails = text
-            s.save_quiet()
+            s.save_typing(mut cmds)
         }
         Msg.SetEditor(i) => {
             if i < s.editors.len() {
@@ -983,7 +1018,7 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if got is .Some(path) {
                 s.store.set_notes(path, text)
                 s.reload()
-                s.save_quiet()
+                s.save_typing(mut cmds)
             }
         }
         Msg.OpenFinder => {
@@ -1020,7 +1055,17 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         Msg.ToggleHistory(pidx) => s.toggle_history(pidx),
         Msg.MoreHistory => s.more_history(),
         Msg.PressBin(path) => s.press_bin(path),
-        Msg.WindowFocus(focused) => s.focus_changed(focused),
+        Msg.WindowFocus(focused) => {
+            if !focused {
+                s.flush()
+            }
+            s.focus_changed(focused)
+        }
+        Msg.TypingPause(n) => {
+            if n == s.typed {
+                s.flush()
+            }
+        }
         Msg.GitPush => {
             if !s.can_push() || !s.git_busy.is_empty() {
                 s.confirm_push = false
