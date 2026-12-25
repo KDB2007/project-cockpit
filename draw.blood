@@ -606,20 +606,28 @@ fn projects_page(mut v: ui.View<Msg>, s: State, lk: Look) {
 fn activity_page(mut v: ui.View<Msg>, s: State, lk: Look) {
     let recent = recent_first(s)
     v.col("act", ui.Box { style: lk.panel, w: ui.Sizing.Fill, h: ui.Sizing.Fill, gap: 14.0 }, |mut v| {
-        v.text("t", "Project changes, newest first", lk.title)
+        v.text("t", "Project changes, newest first · click one to see what changed", lk.title)
         v.scroll("timeline", ui.Box { h: ui.Sizing.Fill, gap: 12.0 }, |mut v| {
             for k in 0..recent.len() {
                 let pi = recent[k]
-                v.row(keyed("tl", k), ui.Box { gap: 14.0, align: ui.Align.Center }, |mut v| {
-                    dot(mut v, "d", if is_active(s.projects[pi], s.now_ns) { lk.dot_on } else { lk.dot_off })
-                    v.col("when", ui.Box { w: ui.Sizing.Fixed { pt: 92.0 } }, |mut v| {
-                        v.text("d", date_text(s.projects[pi]), lk.mono)
+                let open = s.projects[pi].path == s.act_open
+                let row = if open { ui.Box { gap: 8.0, style: lk.card } } else { ui.Box { gap: 8.0, pad: ui.Insets.xy(16.0, 0.0) } }
+                v.col(keyed("tl", k), row, |mut v| {
+                    v.row("head", ui.Box { gap: 14.0, align: ui.Align.Center }, |mut v| {
+                        v.on_click(Msg.ToggleHistory(pi))
+                        dot(mut v, "d", if is_active(s.projects[pi], s.now_ns) { lk.dot_on } else { lk.dot_off })
+                        v.col("when", ui.Box { w: ui.Sizing.Fixed { pt: 92.0 } }, |mut v| {
+                            v.text("d", date_text(s.projects[pi]), lk.mono)
+                        })
+                        v.col("txt", ui.Box { gap: 3.0, w: ui.Sizing.Fill }, |mut v| {
+                            v.text("n", s.projects[pi].name.clone(), lk.name)
+                            v.text("k", s.projects[pi].kind_text(), lk.tiny)
+                        })
+                        v.text("br", branch_text(s.projects[pi]), lk.mono)
                     })
-                    v.col("txt", ui.Box { gap: 3.0, w: ui.Sizing.Fill }, |mut v| {
-                        v.text("n", s.projects[pi].name.clone(), lk.name)
-                        v.text("k", s.projects[pi].kind_text(), lk.tiny)
-                    })
-                    v.text("br", branch_text(s.projects[pi]), lk.mono)
+                    if open {
+                        history_body(mut v, s, pi, lk)
+                    }
                 })
             }
         })

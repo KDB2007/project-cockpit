@@ -1,0 +1,60 @@
+namespace cockpit
+
+test "a log with file counts reads back" {
+    let text = "\u{1}abc\t100\tSam\tFix it\n\n3\t1\ta.txt\n-\t-\tlogo.png\n2\t0\tb.txt\n1\t1\tc.txt\n\u{1}def\t90\tSam\tMerge\n"
+    let got = parse_history(text)
+    assert got.len() == 2
+    assert got[0].hash == "abc" && got[0].at == 100 && got[0].subject == "Fix it"
+    assert got[0].file_count == 4 && got[0].added == 6 && got[0].removed == 2
+    assert file_names(got[0]) == "a.txt, logo.png, b.txt and 1 more"
+    assert change_size(got[0]) == "4 files  +6 -2"
+    assert got[1].file_count == 0
+}
+
+test "a long line is cut between characters" {
+    let long = "".clone()
+    for _i in 0..60 {
+        long.push("é")
+    }
+    let got = clipped(long)
+    assert got.ends_with("...") && got.len() <= 91
+}
+
+test "a row opens, asks, ignores answers for another row, and closes" {
+    let s = state_with(five())
+    s.toggle_history(1)
+    assert s.act_open == "/work/b" && s.tasks.len() == 1 && s.busy()
+    s.apply_history(Recent { path: "/work/a", repo: false })
+    assert s.act.is_none()
+    s.apply_history(Recent { path: "/work/b", repo: false })
+    assert s.act is .Some(_)
+    s.more_history()
+    assert s.act_limit == 15 && s.tasks.len() == 2
+    s.toggle_history(1)
+    assert s.act_open.is_empty() && s.act.is_none() && !s.busy()
+}
+
+test "real git history and a folder without git are both read" {
+    provide { std.sys.Host } {
+        let base = "/private/tmp/cockpit-history-".clone()
+        std.text.push_i64(mut base, std.time.wall_ns())
+        std.sys.Fs.make_dir_all(base)?
+        std.sys.write_text(under(base, "a.txt"), "one\n")?
+        let plain = read_recent(base, false, 5)
+        assert plain.edited.len() == 1 && plain.edited[0].path == "a.txt"
+        git_in(base, ["init", "-q"])
+        git_in(base, ["add", "a.txt"])
+        git_in(base, ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "first"])
+        std.sys.write_text(under(base, "a.txt"), "two\n")?
+        let got = read_recent(base, true, 5)
+        assert !got.failed && got.file_count == 1 && got.files[0].path == "a.txt"
+        assert got.commits.len() == 1 && got.commits[0].subject == "first" && got.commits[0].file_count == 1 && !got.more
+        // Only the folder made above.
+        let tidy = std.sys.command("/bin/rm")
+        std.sys.arg(mut tidy, "-rf")
+        std.sys.arg(mut tidy, base)
+        let cmds: Vec<std.sys.Command> = Vec.new()
+        cmds.push(move tidy)
+        let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    }
+}

@@ -63,6 +63,9 @@ pub enum Msg {
     PressBin(str),
     /// How many folders deep to look.
     SetDepth(u64),
+    /// Open or close a project's row on the Activity page.
+    ToggleHistory(u64),
+    MoreHistory,
 }
 
 /// Everything the window draws.
@@ -175,6 +178,10 @@ pub struct State {
     pub readme: Vec<DocLine> = Vec.new(),
     /// Show what Check online found.
     pub check_note_on: bool = false,
+    /// The Activity row that is open, or "", and what was read for it.
+    pub act_open: str = "",
+    pub act_limit: u64 = 5,
+    pub act: Option<Recent> = .None,
 }
 
 fn count_line(n: u64, skipped: u64) -> str {
@@ -1010,6 +1017,8 @@ pub fn handle(mut s: State, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         Msg.CheckOnline => s.check_online(),
         Msg.FindSpace => s.find_space(),
         Msg.SetDepth(depth) => s.set_depth(depth),
+        Msg.ToggleHistory(pidx) => s.toggle_history(pidx),
+        Msg.MoreHistory => s.more_history(),
         Msg.PressBin(path) => s.press_bin(path),
         Msg.WindowFocus(focused) => s.focus_changed(focused),
         Msg.GitPush => {

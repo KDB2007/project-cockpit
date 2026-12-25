@@ -1,0 +1,308 @@
+namespace cockpit
+
+/// How many commits an opened Activity row shows, and how many more each time.
+const HISTORY_STEP: u64 = 5
+const HISTORY_MORE: u64 = 10
+const HISTORY_FILES: u64 = 8
+const HISTORY_NAMES: u64 = 3
+const RECENT_WALK: u64 = 2000
+const RECENT_DEPTH: u64 = 4
+const LINE_WIDTH: u64 = 88
+
+/// One commit and what it touched.
+@derive(Eq)
+pub struct Past {
+    pub hash: str,
+    pub at: i64 = 0,
+    pub author: str,
+    pub subject: str,
+    /// The first few file names.
+    pub files: Vec<str> = Vec.new(),
+    pub file_count: u64 = 0,
+    pub added: u64 = 0,
+    pub removed: u64 = 0,
+}
+
+/// A recently edited file in a folder without Git.
+@derive(Eq)
+pub struct Edited {
+    pub path: str,
+    pub ns: i64,
+}
+
+/// What changed lately in one project.
+@derive(Eq)
+pub struct Recent {
+    pub path: str,
+    pub repo: bool,
+    pub failed: bool = false,
+    /// Not committed yet.
+    pub files: Vec<FileLine> = Vec.new(),
+    pub file_count: u64 = 0,
+    pub commits: Vec<Past> = Vec.new(),
+    /// Older commits than those listed exist.
+    pub more: bool = false,
+    pub edited: Vec<Edited> = Vec.new(),
+}
+
+/// Read `git log --numstat --format=%x01%h%x09%ct%x09%an%x09%s`.
+pub fn parse_history(text: str) -> Vec<Past> {
+    let out: Vec<Past> = Vec.new()
+    for line in text.lines() {
+        let cols = line.split("\t")
+        if line.starts_with("\u{1}") {
+            if cols.len() >= 4 {
+                let subject: Vec<str> = Vec.new()
+                for k in 3..cols.len() {
+                    subject.push(cols[k].clone())
+                }
+                out.push(Past {
+                    hash: cols[0][1..].clone(),
+                    at: try { std.num.parse_i64(cols[1])? } catch { _ => 0 },
+                    author: cols[2].clone(),
+                    subject: std.text.join(subject, " "),
+                })
+            }
+        } else if cols.len() >= 3 && !out.is_empty() {
+            let last = out.len() - 1
+            out[last].file_count = out[last].file_count + 1
+            // A binary file has "-" instead of counts.
+            out[last].added = out[last].added + number(cols[0].clone())
+            out[last].removed = out[last].removed + number(cols[1].clone())
+            if out[last].files.len() < HISTORY_NAMES {
+                out[last].files.push(cols[2].clone())
+            }
+        }
+    }
+    out
+}
+
+struct Latest {
+    files: Vec<Edited>,
+    seen: u64 = 0,
+}
+
+fn Latest.walk(mut l: Latest, dir: str, under: str, depth: u64) needs { std.sys.Fs } {
+    let listed = list_opt(dir)
+    let .Some(entries) = listed else { return }
+    for e in move entries {
+        if e.hidden || e.name.starts_with(".") || l.seen >= RECENT_WALK {
+            continue
+        }
+        let name = under.clone()
+        name.push(e.name)
+        match e.kind {
+            .File => {
+                l.seen = l.seen + 1
+                let at = file_ns(std.path.join(dir, e.name))
+                l.files.push(Edited { path: name, ns: at })
+            }
+            .Dir => {
+                if depth < RECENT_DEPTH && !skip_name(e.name) {
+                    name.push("/")
+                    l.walk(std.path.join(dir, e.name), name, depth + 1)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The newest files in a folder, newest first.
+pub fn newest_files(path: str, limit: u64) -> Vec<Edited> needs { std.sys.Fs } {
+    let l = Latest { files: Vec.new() }
+    l.walk(path, "", 0)
+    l.files.sort_by_key(|f| 0 - f.ns)
+    let out: Vec<Edited> = Vec.new()
+    for f in l.files {
+        if out.len() < limit {
+            out.push(Edited { path: f.path.clone(), ns: f.ns })
+        }
+    }
+    out
+}
+
+/// Read what changed lately. Nothing is changed by looking.
+pub fn read_recent(path: str, repo: bool, limit: u64) -> Recent needs { std.sys.Fs, std.sys.Process } {
+    let found = Recent { path: path.clone(), repo: repo }
+    if !repo {
+        found.edited = newest_files(path, limit)
+        return found
+    }
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(git_cmd(path, ["status", "--porcelain=v2"]))
+    // One more than asked for, to know whether there are older ones.
+    let count = "-".clone()
+    std.text.push_u64(mut count, limit + 1)
+    cmds.push(git_cmd(path, ["log", count, "--numstat", "--no-ext-diff", "--no-textconv", "--format=%x01%h%x09%ct%x09%an%x09%s"]))
+    let got = try { Option.Some(std.sys.run_batch(cmds, 2)?) } catch { _ => .None }
+    let .Some(results) = got else {
+        found.failed = true
+        return found
+    }
+    if !succeeded(results[0]) {
+        found.failed = true
+        return found
+    }
+    for f in parse_files(results[0].stdout) {
+        found.file_count = found.file_count + 1
+        if found.files.len() < HISTORY_FILES {
+            found.files.push(f.clone())
+        }
+    }
+    // A repository with no commit yet has no log, which is not a failure.
+    if succeeded(results[1]) {
+        for c in parse_history(results[1].stdout) {
+            if found.commits.len() < limit {
+                found.commits.push(c.clone())
+            } else {
+                found.more = true
+            }
+        }
+    }
+    found
+}
+
+/// One line that fits the page, cut between characters.
+pub fn clipped(text: str) -> str {
+    if text.len() <= LINE_WIDTH {
+        return text.clone()
+    }
+    let end = LINE_WIDTH
+    let bytes = std.bytes.of_str(text)
+    while end > 0 && bytes[end] >= 128u8 && bytes[end] < 192u8 {
+        end = end - 1
+    }
+    let out = text[0..end].clone()
+    out.push("...")
+    out
+}
+
+/// "a.txt, b.txt and 3 more".
+pub fn file_names(c: Past) -> str {
+    let out = std.text.join(c.files.clone(), ", ")
+    if c.file_count > c.files.len() {
+        out.push(" and ")
+        std.text.push_u64(mut out, c.file_count - c.files.len())
+        out.push(" more")
+    }
+    clipped(out)
+}
+
+/// "3 files  +14 -2".
+pub fn change_size(c: Past) -> str {
+    let out = counted(c.file_count, if c.file_count == 1 { "file" } else { "files" })
+    out.push("  +")
+    std.text.push_u64(mut out, c.added)
+    out.push(" -")
+    std.text.push_u64(mut out, c.removed)
+    out
+}
+
+fn State.ask_history(mut s: State) {
+    for i in 0..s.projects.len() {
+        if s.projects[i].path == s.act_open {
+            s.tasks.push(Task.History(s.act_open.clone(), s.projects[i].has_kind(.Git), s.act_limit))
+            return
+        }
+    }
+}
+
+/// Open an Activity row, or close the one already open.
+fn State.toggle_history(mut s: State, pidx: u64) {
+    if pidx >= s.projects.len() {
+        return
+    }
+    let path = s.projects[pidx].path.clone()
+    s.act = .None
+    if s.act_open == path {
+        s.act_open = "".clone()
+        return
+    }
+    s.act_open = path
+    s.act_limit = HISTORY_STEP
+    s.ask_history()
+}
+
+fn State.more_history(mut s: State) {
+    if s.act_open.is_empty() {
+        return
+    }
+    s.act_limit = s.act_limit + HISTORY_MORE
+    s.ask_history()
+}
+
+/// Keep an answer only if it is for the row that is still open.
+fn State.apply_history(mut s: State, move found: Recent) {
+    if found.path == s.act_open {
+        s.act = .Some(move found)
+    }
+}
+
+fn history_line(mut v: ui.View<Msg>, key: str, label: str, value: str, lk: Look) {
+    v.row(key, ui.Box { gap: 12.0, align: ui.Align.Center }, |mut v| {
+        v.col("l", ui.Box { w: ui.Sizing.Fixed { pt: 72.0 } }, |mut v| {
+            v.text("t", label, lk.tiny)
+        })
+        v.text("v", value, lk.mono)
+    })
+}
+
+/// What an opened Activity row shows.
+fn history_body(mut v: ui.View<Msg>, s: State, pidx: u64, lk: Look) {
+    v.col("hist", ui.Box { gap: 10.0, pad: ui.Insets.xy(22.0, 4.0) }, |mut v| {
+        let .Some(r) = s.act else {
+            v.text("wait", "Reading...", lk.tiny)
+            return
+        }
+        if r.failed {
+            v.text("bad", "Git could not read this project.", lk.error)
+        } else if r.repo {
+            v.col("now", ui.Box { gap: 4.0 }, |mut v| {
+                if r.file_count == 0 {
+                    v.text("t", "Everything is committed", lk.tiny)
+                } else {
+                    v.text("t", counted(r.file_count, "not committed"), lk.warn)
+                    for k in 0..r.files.len() {
+                        history_line(mut v, keyed("f", k), r.files[k].state.clone(), clipped(r.files[k].path), lk)
+                    }
+                    if r.file_count > r.files.len() {
+                        let rest = counted(r.file_count - r.files.len(), "more")
+                        v.text("rest", rest, lk.tiny)
+                    }
+                }
+            })
+            if r.commits.is_empty() {
+                v.text("none", "No commits yet", lk.tiny)
+            }
+            for k in 0..r.commits.len() {
+                v.col(keyed("c", k), ui.Box { gap: 3.0 }, |mut v| {
+                    v.text("s", clipped(r.commits[k].subject), lk.name)
+                    let by = ago_text(r.commits[k].at * 1000000000, s.now_ns)
+                    by.push(" · ")
+                    by.push(r.commits[k].author)
+                    by.push(" · ")
+                    by.push(change_size(r.commits[k]))
+                    v.text("by", by, lk.tiny)
+                    if r.commits[k].file_count > 0 {
+                        v.text("files", file_names(r.commits[k]), lk.mono)
+                    }
+                })
+            }
+        } else {
+            v.text("t", "No Git here, so these are the latest edited files", lk.tiny)
+            if r.edited.is_empty() {
+                v.text("none", "No files found", lk.tiny)
+            }
+            for k in 0..r.edited.len() {
+                history_line(mut v, keyed("e", k), ago_text(r.edited[k].ns, s.now_ns), clipped(r.edited[k].path), lk)
+            }
+        }
+        v.row("btns", ui.Box { gap: 8.0 }, |mut v| {
+            v.button_styled("open", "Open project", lk.btn, Msg.PickProject(pidx))
+            if r.more {
+                v.button_styled("more", "Show more", lk.btn, Msg.MoreHistory)
+            }
+        })
+    })
+}

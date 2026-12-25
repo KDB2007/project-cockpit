@@ -147,6 +147,17 @@ Press **Run** and it happens in a Terminal window.
 
 > Running a project runs its code. Only run projects you trust.
 
+## Activity
+
+Your projects in the order you last worked on them. Click one to see what changed:
+
+- files you have not committed yet;
+- the last five commits, with who made each one and which files it touched.
+  **Show more** brings older ones.
+
+A folder without Git shows its most recently edited files instead. Click the row
+again to close it.
+
 ## Keyboard shortcuts
 
 | Keys | What happens |
@@ -229,8 +240,8 @@ The trade-off is that Blood is young, so some things took extra work.
 | Download size (`.dmg`) | 2.0 MB |
 | Installed app | 3.2 MB |
 | Outside packages | 3, all Blood's own interface packages |
-| App code | about 5,300 lines of Blood |
-| Automated tests | 103 |
+| App code | about 5,600 lines of Blood |
+| Automated tests | 107 |
 | Folder scan, 79 projects | under 0.2 seconds |
 | Git refresh, 40 repositories | a few seconds, in the background |
 
@@ -278,6 +289,7 @@ want different text on the release page.
 | `store.blood` | saves and loads your data |
 | `git.blood`, `repo.blood`, `commits.blood` | everything read from Git |
 | `activity.blood` | when you last worked on each project |
+| `history.blood` | what changed lately, shown on the Activity page |
 | `worker.blood`, `cache.blood` | reading Git in the background and remembering it |
 | `actions.blood`, `launch.blood` | Finder, Terminal, editors and running commands |
 | `fonts.blood`, `insights.blood`, `screen.blood`, `model.blood` | smaller helpers |

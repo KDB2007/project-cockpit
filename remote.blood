@@ -4,6 +4,8 @@ namespace cockpit
 pub enum Task {
     /// Scan this folder again, this deep.
     Scan(str, u64),
+    /// Read what changed lately: the folder, whether it uses git, how many.
+    History(str, bool, u64),
     /// Fetch one repository.
     Fetch(str),
     /// Fast-forward one repository.
@@ -51,6 +53,7 @@ pub enum TaskDone {
     Space(Space),
     /// The folder's path, and "" or why it stayed.
     Binned(str, str),
+    History(Recent),
 }
 
 /// How far looking for space has got.
@@ -246,6 +249,12 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
             Task.Scan(root, depth) => {
                 let found = try { Option.Some(scan_with_depth(root, depth)?) } catch { _ => .None }
                 let sent = done.try_send(TaskDone.Scanned(root.clone(), move found))
+                if sent is .Err(_) {
+                    return
+                }
+            }
+            Task.History(path, repo, limit) => {
+                let sent = done.try_send(TaskDone.History(read_recent(path, repo, limit)))
                 if sent is .Err(_) {
                     return
                 }

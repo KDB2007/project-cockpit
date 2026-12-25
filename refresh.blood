@@ -5,7 +5,7 @@ const REFRESH_GAP_NS: i64 = 30000000000
 
 /// Something is still on its way from a background thread.
 fn State.busy(s: State) -> bool {
-    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty() || s.space_looking || !s.space_busy.is_empty() || s.update_pending
+    !s.git_queue.is_empty() || s.repo_loading || s.scanning || s.checking || !s.git_busy.is_empty() || s.space_looking || !s.space_busy.is_empty() || s.update_pending || (!s.act_open.is_empty() && s.act.is_none())
 }
 
 /// The window gained or lost focus. Coming back refreshes what is shown.
@@ -54,6 +54,9 @@ fn State.focus_changed(mut s: State, focused: bool) {
             tips.push(Tip { path: t.path.clone(), id: t.id.clone() })
         }
         s.tasks.push(Task.Recheck(tips))
+    }
+    if !s.act_open.is_empty() {
+        s.ask_history()
     }
     // You may have just committed or pushed somewhere else.
     if s.details && !s.repo_path.is_empty() && is_repo(s, s.repo_path) {
@@ -173,6 +176,7 @@ fn State.apply_task(mut s: State, move done: TaskDone) -> () needs { std.sys.Fs 
             }
         }
         TaskDone.Binned(path, problem) => s.binned(path, problem),
+        TaskDone.History(found) => s.apply_history(move found),
         TaskDone.Arrived(paths) => {
             for p in paths {
                 s.drop_news(p)
