@@ -74,11 +74,14 @@ pub fn git_summary(g: GitInfo) -> str {
     std.text.join(parts, " · ")
 }
 
-/// A git command that changes nothing: no index refresh, and no program named
-/// by the repository's own config for watching files or hooks.
-fn git_cmd(path: str, args: [str]) -> std.sys.Command {
+/// A git command that runs no program named by the repository's own config for
+/// watching files or hooks. Unless `save_index` is set it changes nothing.
+fn git_cmd(path: str, args: [str], save_index: bool = false) -> std.sys.Command {
     let cmd = std.sys.command("git")
-    for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=false", "-C"] {
+    if !save_index {
+        std.sys.arg(mut cmd, "--no-optional-locks")
+    }
+    for a in ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=false", "-C"] {
         std.sys.arg(mut cmd, a)
     }
     std.sys.arg(mut cmd, path)
@@ -86,6 +89,21 @@ fn git_cmd(path: str, args: [str]) -> std.sys.Command {
         std.sys.arg(mut cmd, a)
     }
     std.sys.timeout(mut cmd, 5000000000u64)
+    cmd
+}
+
+/// A status slower than this may be reading again, every time, files whose
+/// timestamps changed but whose contents did not.
+const SLOW_STATUS_MS: u64 = 1000
+
+/// Let git save the new timestamps, so it stops reading those files. git takes
+/// index.lock only after the slow reading, and skips saving if it cannot or if
+/// the index has changed meanwhile. Untracked files and submodules are left
+/// out to keep the lock short. The long time limit is because a killed git can
+/// leave the lock behind.
+fn save_index_cmd(path: str) -> std.sys.Command {
+    let cmd = git_cmd(path, ["status", "--porcelain=v2", "--untracked-files=no", "--ignore-submodules=all"], true)
+    std.sys.timeout(mut cmd, 60000000000u64)
     cmd
 }
 
@@ -219,8 +237,9 @@ fn add_changed(mut info: GitInfo, name: str) {
     }
 }
 
-/// Ask git about several repositories at once.
-pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
+/// Ask git about several repositories at once. With `repair`, a slow one has
+/// its index saved, and is asked again if it ran out of time.
+pub fn read_git(paths: Vec<str>, repair: bool = true) -> Vec<GitInfo> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
     for p in paths {
         cmds.push(git_cmd(p, ["status", "--porcelain=v2", "--branch"]))
@@ -231,9 +250,20 @@ pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
     // Only repositories with a new folder need a second command to list it.
     let listing: Vec<u64> = Vec.new()
     let lists: Vec<std.sys.Command> = Vec.new()
+    let saves: Vec<std.sys.Command> = Vec.new()
+    let cut: Vec<u64> = Vec.new()
+    let again: Vec<str> = Vec.new()
     for i in 0..paths.len() {
         let info = GitInfo { path: paths[i].clone(), failed: true }
         if got is .Some(results) {
+            let status = results[2 * i].clone()
+            if repair && (status.timed_out || status.elapsed_ms >= SLOW_STATUS_MS) {
+                saves.push(save_index_cmd(paths[i]))
+                if status.timed_out {
+                    cut.push(i)
+                    again.push(paths[i].clone())
+                }
+            }
             if succeeded(results[2 * i]) {
                 info = parse_status(paths[i], results[2 * i].stdout)
                 if succeeded(results[2 * i + 1]) {
@@ -270,6 +300,13 @@ pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
                     }
                 }
             }
+        }
+    }
+    if !saves.is_empty() {
+        let _saved = try { Option.Some(std.sys.run_batch(saves, 8)?) } catch { _ => .None }
+        let fresh = read_git(again, false)
+        for k in 0..cut.len() {
+            out[cut[k]] = fresh[k].clone()
         }
     }
     out

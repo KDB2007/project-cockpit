@@ -208,9 +208,10 @@ old one. Your pins and notes are kept.
 **The chart is empty.** Git may not know your email yet. Add it under
 **Settings**, then press **Rescan**.
 
-**Does it change my projects?** No. It only reads them. Things change only when
+**Does it change my projects?** It only reads your files. Things change only when
 you press **Run**, **Resume**, **Pull**, **Push** or **Move to Bin**, or open a project in another
-app.
+app. One exception: if Git is slow to read a project, the app lets Git update
+its own index (the list it keeps of your files), so the next read is fast.
 
 **Where are my notes kept?** In one file on your Mac:
 `~/Library/Application Support/ProjectCockpit/cockpit.json`. Keep a copy of it

@@ -185,3 +185,100 @@ test "read_git lists every changed file, including those in a new folder" {
         let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
     }
 }
+
+fn run_sh(dir: str, script: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("/bin/sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, script)
+    std.sys.in_dir(mut cmd, dir)
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(move cmd)
+    let got = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    let .Some(out) = got else { return "".clone() }
+    out[0].stdout.trim().clone()
+}
+
+/// A repository whose one file has a new timestamp and the same contents, and
+/// which takes `secs` to read, through a slow filter.
+fn stale_repo(secs: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let base = "/private/tmp/cockpit-stale-".clone()
+    std.text.push_i64(mut base, std.time.wall_ns())
+    std.sys.Fs.make_dir_all(base)?
+    let script = "git init -q && echo a > f.slow && git add f.slow && git -c user.email=t@example.com -c user.name=T commit -qm one && echo '*.slow filter=slow' > .git/info/attributes && git config filter.slow.clean 'sleep ".clone()
+    script.push(secs)
+    script.push("; cat' && touch -t 202001010000 f.slow")
+    let _made = run_sh(base, script)
+    base
+}
+
+/// The files whose saved timestamp is out of date. Looking changes nothing.
+fn stale_files(base: str) -> str needs { std.sys.Process } {
+    run_sh(base, "git --no-optional-locks diff-files --name-only")
+}
+
+fn remove_dir(base: str) needs { std.sys.Process } {
+    let _gone = run_sh("/", "chmod -R u+w '${base}' && rm -rf '${base}'")
+}
+
+test "a slow status saves the index, so the next one is quick" {
+    provide { std.sys.Host } {
+        let base = stale_repo("1.5")?
+        assert stale_files(base) == "f.slow"
+        let paths: Vec<str> = Vec.new()
+        paths.push(base.clone())
+        let got = read_git(paths)
+        assert !got[0].failed
+        assert got[0].dirty == 0
+        assert stale_files(base) == ""
+        remove_dir(base)
+    }
+}
+
+test "a status that ran out of time is repaired and read again" {
+    provide { std.sys.Host } {
+        let base = stale_repo("5.5")?
+        let paths: Vec<str> = Vec.new()
+        paths.push(base.clone())
+        let got = read_git(paths)
+        assert !got[0].failed
+        assert got[0].dirty == 0
+        assert got[0].last_subject == "one"
+        assert stale_files(base) == ""
+        remove_dir(base)
+    }
+}
+
+test "a slow status leaves another git's index.lock and a read-only repo alone" {
+    provide { std.sys.Host } {
+        let locked = stale_repo("1.5")?
+        let _held = run_sh(locked, "echo held > .git/index.lock")
+        let paths: Vec<str> = Vec.new()
+        paths.push(locked.clone())
+        let got = read_git(paths)
+        assert !got[0].failed
+        assert run_sh(locked, "cat .git/index.lock") == "held"
+        assert stale_files(locked) == "f.slow"
+        remove_dir(locked)
+
+        let sealed = stale_repo("1.5")?
+        let _off = run_sh(sealed, "chmod a-w .git")
+        let only: Vec<str> = Vec.new()
+        only.push(sealed.clone())
+        let read = read_git(only)
+        assert !read[0].failed
+        assert stale_files(sealed) == "f.slow"
+        remove_dir(sealed)
+    }
+}
+
+test "an ordinary read does not write the index" {
+    provide { std.sys.Host } {
+        let base = stale_repo("0")?
+        let paths: Vec<str> = Vec.new()
+        paths.push(base.clone())
+        let got = read_git(paths)
+        assert !got[0].failed
+        assert stale_files(base) == "f.slow"
+        remove_dir(base)
+    }
+}
