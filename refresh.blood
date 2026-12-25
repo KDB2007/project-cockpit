@@ -1,7 +1,7 @@
 namespace cockpit
 
 /// Coming back to the window sooner than this does not refresh again.
-const REFRESH_GAP_NS: i64 = 30000000000
+const REFRESH_GAP_NS: i64 = 120000000000
 
 /// Something is still on its way from a background thread.
 fn State.busy(s: State) -> bool {

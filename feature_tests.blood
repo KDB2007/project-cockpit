@@ -10,14 +10,19 @@ fn two_repos() -> State {
     s
 }
 
-test "coming back refreshes, but not twice within half a minute" {
+test "coming back refreshes, but not twice within two minutes" {
     let s = two_repos()
     s.now_ns = 100000000000
     s.scanned_ns = 90000000000
     s.focus_changed(false)
     s.focus_changed(true)
     assert !s.scanning && s.tasks.is_empty()
-    s.now_ns = 200000000000
+    // A minute after the last read is still too soon.
+    s.now_ns = 150000000000
+    s.focus_changed(false)
+    s.focus_changed(true)
+    assert !s.scanning && s.tasks.is_empty()
+    s.now_ns = 220000000000
     // Staying focused is not coming back.
     s.focus_changed(true)
     assert s.tasks.is_empty()
