@@ -75,6 +75,36 @@ test "author_patterns joins git's settings and the extra emails" {
     assert got[3] == "<c@z.com>"
 }
 
+test "config_value takes the last setting, as git does" {
+    let text = "user.name Global Name\nuser.email g@x.com\nuser.email local@x.com\n"
+    assert config_value(text, "user.email") == "local@x.com"
+    assert config_value(text, "user.name") == "Global Name"
+    assert config_value("", "user.name") == ""
+}
+
+test "read_authors reads the repository's own identity" {
+    provide { std.sys.Host } {
+        let base = "/private/tmp/cockpit-who-".clone()
+        std.text.push_i64(mut base, std.time.wall_ns())
+        std.sys.Fs.make_dir_all(base)?
+        git_in(base, ["init", "-q"])
+        git_in(base, ["config", "user.email", "own@example.com"])
+        git_in(base, ["config", "user.name", "Own Name"])
+        let paths: Vec<str> = Vec.new()
+        paths.push(base.clone())
+        let got = read_authors(paths, "")
+        assert got.len() == 2
+        assert got[0] == "<own@example.com>"
+        assert got[1] == "Own Name <"
+        let tidy = std.sys.command("/bin/rm")
+        std.sys.arg(mut tidy, "-rf")
+        std.sys.arg(mut tidy, base)
+        let cmds: Vec<std.sys.Command> = Vec.new()
+        cmds.push(move tidy)
+        let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    }
+}
+
 test "parse_commits skips lines it cannot read" {
     let got = parse_commits("abc\t100\njunk\ndef\tnot-a-time\n")
     assert got.len() == 1
