@@ -1,4 +1,5 @@
 """Draw the app icon (the silver mark on black) as a PNG, with no dependencies."""
+import math
 import struct
 import sys
 import zlib
@@ -51,17 +52,62 @@ def sample(x, y):
     return (shade, shade, shade + 2)
 
 
-def pixel(px, py):
+def edges(y):
+    """Every x where the row at height y can pass from one colour to another."""
+    xs = [INSET, SIZE - INSET]
+    low, high = INSET + RADIUS, SIZE - INSET - RADIUS
+    dy = max(low - y, 0.0, y - high)
+    if 0.0 < dy <= RADIUS:
+        reach = math.sqrt(RADIUS * RADIUS - dy * dy)
+        xs += [low - reach, high + reach]
+    for t, _ in TRIANGLES:
+        for (ax, ay), (bx, by) in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0])):
+            if ay != by and min(ay, by) <= y <= max(ay, by):
+                xs.append(ax + (y - ay) * (bx - ax) / (by - ay))
+    return xs
+
+
+def sample_row(y):
+    """sample() for every sample point across the row at height y.
+
+    Colour only changes at an edge, so samples beside an edge are tested one
+    by one and each run between them is tested once.
+    """
+    count = SIZE * SAMPLES
+    cuts = {0, count}
+    for x in edges(y):
+        near = int(x * SAMPLES)
+        cuts.update(k for k in range(near - 2, near + 3) if 0 <= k <= count)
+    row = []
+    cuts = sorted(cuts)
+    for start, end in zip(cuts, cuts[1:]):
+        x = start // SAMPLES + (start % SAMPLES + 0.5) / SAMPLES
+        row += [sample(x, y)] * (end - start)
+    return row
+
+
+def blend(samples):
+    """Average one pixel's samples; the ones outside the icon are clear."""
     total, hits = [0, 0, 0], 0
-    for i in range(SAMPLES):
-        for j in range(SAMPLES):
-            c = sample(px + (i + 0.5) / SAMPLES, py + (j + 0.5) / SAMPLES)
-            if c:
-                hits += 1
-                total = [a + b for a, b in zip(total, c)]
+    for c in samples:
+        if c:
+            hits += 1
+            total = [a + b for a, b in zip(total, c)]
     if not hits:
-        return (0, 0, 0, 0)
-    return (*(v // hits for v in total), 255 * hits // (SAMPLES * SAMPLES))
+        return bytes(4)
+    return bytes((*(v // hits for v in total), 255 * hits // (SAMPLES * SAMPLES)))
+
+
+def pixel_row(py):
+    rows = [sample_row(py + (j + 0.5) / SAMPLES) for j in range(SAMPLES)]
+    # Most pixels in a row are alike, so each mix is averaged once.
+    seen, out = {}, []
+    for k in range(0, SIZE * SAMPLES, SAMPLES):
+        key = tuple(c for row in rows for c in row[k : k + SAMPLES])
+        if key not in seen:
+            seen[key] = blend(key)
+        out.append(seen[key])
+    return b"".join(out)
 
 
 def chunk(tag, data):
@@ -69,9 +115,7 @@ def chunk(tag, data):
 
 
 def main(path):
-    rows = b"".join(
-        b"\x00" + bytes(v for x in range(SIZE) for v in pixel(x, y)) for y in range(SIZE)
-    )
+    rows = b"".join(b"\x00" + pixel_row(y) for y in range(SIZE))
     with open(path, "wb") as f:
         f.write(b"\x89PNG\r\n\x1a\n")
         f.write(chunk(b"IHDR", struct.pack(">IIBBBBB", SIZE, SIZE, 8, 6, 0, 0, 0)))
