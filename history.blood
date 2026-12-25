@@ -123,18 +123,18 @@ pub fn newest_files(path: str, limit: u64) -> Vec<Edited> needs { std.sys.Fs } {
 }
 
 /// Read what changed lately. Nothing is changed by looking.
-pub fn read_recent(path: str, repo: bool, limit: u64) -> Recent needs { std.sys.Fs, std.sys.Process } {
+pub fn read_recent(git: str, path: str, repo: bool, limit: u64) -> Recent needs { std.sys.Fs, std.sys.Process } {
     let found = Recent { path: path.clone(), repo: repo }
     if !repo {
         found.edited = newest_files(path, limit)
         return found
     }
     let cmds: Vec<std.sys.Command> = Vec.new()
-    cmds.push(git_cmd(path, ["status", "--porcelain=v2"]))
+    cmds.push(git_cmd(git, path, ["status", "--porcelain=v2"]))
     // One more than asked for, to know whether there are older ones.
     let count = "-".clone()
     std.text.push_u64(mut count, limit + 1)
-    cmds.push(git_cmd(path, ["log", count, "--numstat", "--no-ext-diff", "--no-textconv", "--format=%x01%h%x09%ct%x09%an%x09%s"]))
+    cmds.push(git_cmd(git, path, ["log", count, "--numstat", "--no-ext-diff", "--no-textconv", "--format=%x01%h%x09%ct%x09%an%x09%s"]))
     let got = try { Option.Some(std.sys.run_batch(cmds, 2)?) } catch { _ => .None }
     let .Some(results) = got else {
         found.failed = true

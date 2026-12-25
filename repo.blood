@@ -166,14 +166,14 @@ pub fn advice(g: GitInfo) -> str {
 }
 
 /// Read one repository for the panel. Nothing is changed.
-pub fn read_repo(path: str) -> RepoDetail needs { std.sys.Process } {
+pub fn read_repo(git: str, path: str) -> RepoDetail needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
-    cmds.push(git_cmd(path, ["status", "--porcelain=v2", "--branch"]))
-    cmds.push(git_cmd(path, ["log", "-5", "--format=%h%x09%cr%x09%s"]))
-    cmds.push(git_cmd(path, ["log", "-200", "--format=%h", "@{u}..HEAD"]))
-    cmds.push(git_cmd(path, ["log", "-5", "--format=%h%x09%cr%x09%s", "HEAD..@{u}"]))
-    cmds.push(git_cmd(path, ["remote", "get-url", "origin"]))
-    cmds.push(git_cmd(path, ["log", "-1", "--format=%cs%x09%s"]))
+    cmds.push(git_cmd(git, path, ["status", "--porcelain=v2", "--branch"]))
+    cmds.push(git_cmd(git, path, ["log", "-5", "--format=%h%x09%cr%x09%s"]))
+    cmds.push(git_cmd(git, path, ["log", "-200", "--format=%h", "@{u}..HEAD"]))
+    cmds.push(git_cmd(git, path, ["log", "-5", "--format=%h%x09%cr%x09%s", "HEAD..@{u}"]))
+    cmds.push(git_cmd(git, path, ["remote", "get-url", "origin"]))
+    cmds.push(git_cmd(git, path, ["log", "-1", "--format=%cs%x09%s"]))
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
     let detail = RepoDetail {
         path: path.clone(),

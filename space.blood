@@ -100,9 +100,9 @@ fn leaf_of(junk: Junk) -> str {
 }
 
 /// True when git keeps no file inside the folder, or there is no repository.
-fn untracked(parent: str, name: str) -> bool needs { std.sys.Process } {
+fn untracked(git: str, parent: str, name: str) -> bool needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
-    cmds.push(git_cmd(parent, ["ls-files", "--", name.clone()]))
+    cmds.push(git_cmd(git, parent, ["ls-files", "--", name.clone()]))
     let got = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
     let .Some(out) = got else { return false }
     if succeeded(out[0]) {
@@ -113,7 +113,7 @@ fn untracked(parent: str, name: str) -> bool needs { std.sys.Process } {
 }
 
 /// Every rule, checked against the disk as it is now.
-pub fn safe_to_remove(junk: Junk) -> bool needs { std.sys.Fs, std.sys.Process } {
+pub fn safe_to_remove(git: str, junk: Junk) -> bool needs { std.sys.Fs, std.sys.Process } {
     let inside = junk.project.clone()
     inside.push("/")
     if !junk.path.starts_with(inside) || junk.path.contains("/../") {
@@ -122,7 +122,7 @@ pub fn safe_to_remove(junk: Junk) -> bool needs { std.sys.Fs, std.sys.Process } 
     let real = try { std.sys.Fs.lstat(junk.path)?.kind is .Dir } catch { _ => false }
     let name = leaf_of(junk)
     let parent = parent_of(junk.path)
-    real && rebuildable(parent, name) && untracked(parent, name)
+    real && rebuildable(parent, name) && untracked(git, parent, name)
 }
 
 /// The size of each folder in KiB, 0 when it cannot be measured.
@@ -151,7 +151,7 @@ fn sizes(found: Vec<Junk>) -> Vec<u64> needs { std.sys.Process } {
 }
 
 /// The folders worth offering in the projects from `from` up to `to`.
-pub fn junk_in(places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.sys.Fs, std.sys.Process } {
+pub fn junk_in(git: str, places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.sys.Fs, std.sys.Process } {
     let found: Vec<Junk> = Vec.new()
     for i in from..to {
         find_junk(places[i], mut found)
@@ -159,7 +159,7 @@ pub fn junk_in(places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.
     let kb = sizes(found)
     let out: Vec<Junk> = Vec.new()
     for i in 0..found.len() {
-        if kb[i] >= MIN_KB && safe_to_remove(found[i]) {
+        if kb[i] >= MIN_KB && safe_to_remove(git, found[i]) {
             let j = found[i].clone()
             j.kb = kb[i]
             out.push(move j)
@@ -169,9 +169,9 @@ pub fn junk_in(places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.
 }
 
 /// Move one folder to the Bin, where it can be put back. "" when it worked.
-pub fn bin_junk(junk: Junk) -> str needs { std.sys.Fs, std.sys.Process } {
+pub fn bin_junk(git: str, junk: Junk) -> str needs { std.sys.Fs, std.sys.Process } {
     // It may have changed since it was listed.
-    if !safe_to_remove(junk) {
+    if !safe_to_remove(git, junk) {
         return "That folder has changed since it was listed, so it was left alone.".clone()
     }
     let cmd = std.sys.command("/usr/bin/trash")

@@ -128,7 +128,7 @@ test "a folder seen from two projects is named after the inner one" {
 /// Run git in a test folder. The result is checked by what follows.
 fn git_in(path: str, args: [str]) needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
-    cmds.push(git_cmd(path, args))
+    cmds.push(git_cmd("git", path, args))
     let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
 }
 
@@ -138,7 +138,7 @@ fn under(base: str, rest: str) -> str {
 
 fn offered(base: str, project: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     let dir = under(base, project)
-    safe_to_remove(Junk { path: under(dir, "node_modules"), project: dir.clone(), label: "node_modules" })
+    safe_to_remove("git", Junk { path: under(dir, "node_modules"), project: dir.clone(), label: "node_modules" })
 }
 
 test "only an untracked, real, rebuildable folder inside its project may be removed" {
@@ -172,10 +172,10 @@ test "only an untracked, real, rebuildable folder inside its project may be remo
         assert !offered(base, "bare")
         // A real folder, but claimed by another project.
         let stray = Junk { path: under(under(base, "plain"), "node_modules"), project: under(base, "tracked"), label: "node_modules" }
-        assert !safe_to_remove(stray)
+        assert !safe_to_remove("git", stray)
         // A refused folder stays where it is.
         let kept = under(under(base, "tracked"), "node_modules")
-        assert !bin_junk(Junk { path: kept.clone(), project: under(base, "tracked"), label: "node_modules" }).is_empty()
+        assert !bin_junk("git", Junk { path: kept.clone(), project: under(base, "tracked"), label: "node_modules" }).is_empty()
         assert std.sys.Fs.read_text(under(kept, "x.js"))? == "x"
         // Only the folder made above.
         let tidy = std.sys.command("/bin/rm")
