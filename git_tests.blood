@@ -102,3 +102,56 @@ test "a scan keeps the extra emails" {
     prev.emails = "b@y.com".clone()
     assert prev.after_scan(ScanResult.new("/work"), "").emails == "b@y.com"
 }
+
+test "status names the changed and new files" {
+    let text = "# branch.head main\n1 .M N... 100644 100644 100644 a b a b.txt\n2 R. N... 100644 100644 100644 a b R100 sub/new name.txt\tsub/old.txt\nu UU N... 100644 100644 100644 100644 a b c both.txt\n? newdir/\n? lone.txt\n"
+    let edited = status_edited(text)
+    assert edited.len() == 3
+    assert edited[0] == "a b.txt"
+    assert edited[1] == "sub/new name.txt"
+    assert edited[2] == "both.txt"
+    let fresh = status_new(text)
+    assert fresh.len() == 2
+    assert fresh[0] == "newdir/"
+    assert fresh[1] == "lone.txt"
+}
+
+test "read_git lists every changed file, including those in a new folder" {
+    provide { std.sys.Host } {
+        let base = "/private/tmp/cockpit-git-".clone()
+        std.text.push_i64(mut base, std.time.wall_ns())
+        std.sys.Fs.make_dir_all(base)?
+        std.sys.write_text(std.path.join(base, "kept one.txt"), "a")?
+        git_in(base, ["init", "-q"])
+        git_in(base, ["add", "-A"])
+        git_in(base, ["-c", "user.email=t@example.com", "-c", "user.name=T", "commit", "-qm", "first"])
+        std.sys.write_text(std.path.join(base, "kept one.txt"), "b")?
+        let paths: Vec<str> = Vec.new()
+        paths.push(base.clone())
+
+        // Status names every file itself.
+        std.sys.write_text(std.path.join(base, "lone.txt"), "x")?
+        let flat = read_git(paths)
+        assert flat[0].dirty == 2
+        assert flat[0].changed.len() == 2
+        assert flat[0].changed[0] == "kept one.txt"
+        assert flat[0].changed[1] == "lone.txt"
+
+        // A new folder is one entry to status, so its files are listed.
+        std.sys.Fs.make_dir_all(std.path.join(base, "fresh/deep"))?
+        std.sys.write_text(std.path.join(base, "fresh/deep/y.txt"), "y")?
+        let nested = read_git(paths)
+        assert nested[0].dirty == 3
+        assert nested[0].changed.len() == 3
+        assert nested[0].changed.contains("fresh/deep/y.txt")
+        assert nested[0].changed.contains("lone.txt")
+        assert nested[0].last_subject == "first"
+
+        let tidy = std.sys.command("/bin/rm")
+        std.sys.arg(mut tidy, "-rf")
+        std.sys.arg(mut tidy, base)
+        let cmds: Vec<std.sys.Command> = Vec.new()
+        cmds.push(move tidy)
+        let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    }
+}

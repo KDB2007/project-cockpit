@@ -145,44 +145,119 @@ pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Vec<Commit>> need
     out
 }
 
+/// What follows the `n`th space of a line. Paths may hold spaces themselves.
+fn after_spaces(line: str, n: u64) -> str {
+    let seen: u64 = 0
+    for i in 0..line.len() {
+        if line.byte(i) == 32 {
+            seen = seen + 1
+            if seen == n {
+                return line[i + 1..].clone()
+            }
+        }
+    }
+    "".clone()
+}
+
+/// The tracked files `git status --porcelain=v2` reports as changed.
+pub fn status_edited(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for line in text.lines() {
+        if line.starts_with("1 ") {
+            out.push(after_spaces(line, 8))
+        } else if line.starts_with("u ") {
+            out.push(after_spaces(line, 10))
+        } else if line.starts_with("2 ") {
+            // A rename: the new name, a tab, then the old one.
+            for name in after_spaces(line, 9).split("\t") {
+                out.push(name.clone())
+                break
+            }
+        }
+    }
+    out
+}
+
+/// The new files and folders `git status --porcelain=v2` reports.
+pub fn status_new(text: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for line in text.lines() {
+        if line.starts_with("? ") {
+            out.push(line[2..].clone())
+        }
+    }
+    out
+}
+
+/// True when status named a whole new folder instead of the files inside it.
+/// A name with special characters arrives in quotes.
+fn has_new_folder(names: Vec<str>) -> bool {
+    for name in names {
+        if name.ends_with("/") || name.ends_with("/\"") {
+            return true
+        }
+    }
+    false
+}
+
+fn add_changed(mut info: GitInfo, name: str) {
+    if info.changed.len() < 200 {
+        info.changed.push(name.clone())
+    }
+}
+
 /// Ask git about several repositories at once.
 pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
     for p in paths {
         cmds.push(git_cmd(p, ["status", "--porcelain=v2", "--branch"]))
         cmds.push(git_cmd(p, ["log", "-1", "--format=%cs%x09%s"]))
-        cmds.push(git_cmd(p, ["diff", "--name-only", "--no-ext-diff", "HEAD"]))
-        cmds.push(git_cmd(p, ["ls-files", "--others", "--exclude-standard"]))
     }
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
     let out: Vec<GitInfo> = Vec.new()
+    // Only repositories with a new folder need a second command to list it.
+    let listing: Vec<u64> = Vec.new()
+    let lists: Vec<std.sys.Command> = Vec.new()
     for i in 0..paths.len() {
         let info = GitInfo { path: paths[i].clone(), failed: true }
         if got is .Some(results) {
-            if succeeded(results[4 * i]) {
-                info = parse_status(paths[i], results[4 * i].stdout)
-                if succeeded(results[4 * i + 1]) {
-                    let last = results[4 * i + 1].stdout.trim()
+            if succeeded(results[2 * i]) {
+                info = parse_status(paths[i], results[2 * i].stdout)
+                if succeeded(results[2 * i + 1]) {
+                    let last = results[2 * i + 1].stdout.trim()
                     let cols = last.split("\t")
                     if cols.len() >= 2 {
                         info.last_date = cols[0].clone()
                         info.last_subject = cols[1].clone()
                     }
                 }
-            }
-        }
-        if got is .Some(results) {
-            for k in [2u64, 3u64] {
-                if succeeded(results[4 * i + k]) {
-                    for name in results[4 * i + k].stdout.lines() {
-                        if info.changed.len() < 200 {
-                            info.changed.push(name.clone())
-                        }
+                for name in status_edited(results[2 * i].stdout) {
+                    add_changed(mut info, name)
+                }
+                let fresh = status_new(results[2 * i].stdout)
+                if has_new_folder(fresh) {
+                    listing.push(i)
+                    lists.push(git_cmd(paths[i], ["ls-files", "--others", "--exclude-standard"]))
+                } else {
+                    for name in fresh {
+                        add_changed(mut info, name)
                     }
                 }
             }
         }
         out.push(move info)
+    }
+    if !lists.is_empty() {
+        let found = try { Option.Some(std.sys.run_batch(lists, 8)?) } catch { _ => .None }
+        if found is .Some(results) {
+            for k in 0..listing.len() {
+                if succeeded(results[k]) {
+                    for name in results[k].stdout.lines() {
+                        add_changed(mut out[listing[k]], name.clone())
+                    }
+                }
+            }
+        }
     }
     out
 }
