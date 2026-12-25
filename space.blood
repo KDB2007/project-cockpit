@@ -11,6 +11,8 @@ pub struct Junk {
     pub kb: u64 = 0,
     /// When you last worked on the project.
     pub touched_ns: i64 = 0,
+    /// Found, but its size and git have not been checked: it cannot be binned.
+    pub measuring: bool = false,
 }
 
 /// A project to look inside.
@@ -150,22 +152,42 @@ fn sizes(found: Vec<Junk>) -> Vec<u64> needs { std.sys.Process } {
     out
 }
 
-/// The folders worth offering in the projects from `from` up to `to`.
-pub fn junk_in(places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.sys.Fs, std.sys.Process } {
+/// Every folder that could be offered from the projects `from` up to `to`,
+/// marked as not yet measured.
+pub fn candidates(places: Vec<Place>, from: u64, to: u64) -> Vec<Junk> needs { std.sys.Fs } {
     let found: Vec<Junk> = Vec.new()
     for i in from..to {
         find_junk(places[i], mut found)
     }
+    for i in 0..found.len() {
+        found[i].measuring = true
+    }
+    found
+}
+
+/// What measuring candidates showed.
+pub struct Measured {
+    /// Worth offering.
+    pub kept: Vec<Junk>,
+    /// Paths that must not be offered.
+    pub gone: Vec<str>,
+}
+
+pub fn measure(found: Vec<Junk>) -> Measured needs { std.sys.Fs, std.sys.Process } {
     let kb = sizes(found)
-    let out: Vec<Junk> = Vec.new()
+    let kept: Vec<Junk> = Vec.new()
+    let gone: Vec<str> = Vec.new()
     for i in 0..found.len() {
         if kb[i] >= MIN_KB && safe_to_remove(found[i]) {
             let j = found[i].clone()
             j.kb = kb[i]
-            out.push(move j)
+            j.measuring = false
+            kept.push(move j)
+        } else {
+            gone.push(found[i].path.clone())
         }
     }
-    out
+    Measured { kept: kept, gone: gone }
 }
 
 /// Move one folder to the Bin, where it can be put back. "" when it worked.

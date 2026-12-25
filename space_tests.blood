@@ -186,3 +186,173 @@ test "only an untracked, real, rebuildable folder inside its project may be remo
         let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
     }
 }
+
+fn pending(path: str) -> Junk {
+    Junk { path: path.clone(), project: "/work/a", label: "node_modules", measuring: true }
+}
+
+fn order(s: State) -> str {
+    let out = "".clone()
+    for j in s.space {
+        out.push(j.path)
+        if j.measuring {
+            out.push("?")
+        }
+        out.push(";")
+    }
+    out
+}
+
+fn step(move found: Vec<Junk>, gone: [str]) -> Space {
+    let paths: Vec<str> = Vec.new()
+    for p in gone {
+        paths.push(p.clone())
+    }
+    Space { done: 4, total: 8, found: found, gone: paths }
+}
+
+fn three_pending() -> Vec<Junk> {
+    let out: Vec<Junk> = Vec.new()
+    out.push(pending("/a"))
+    out.push(pending("/b"))
+    out.push(pending("/c"))
+    out
+}
+
+test "a folder still being measured cannot be binned" {
+    let s = state_with(five())
+    s.add_junk(three_pending())
+    s.press_bin("/a")
+    s.press_bin("/a")
+    assert s.tasks.is_empty() && s.space_confirm.is_empty() && s.space_busy.is_empty()
+    // Nor one that is not listed at all.
+    s.press_bin("/nowhere")
+    assert s.space_confirm.is_empty()
+}
+
+test "measured folders move up by size and unfit ones leave" {
+    let s = state_with(five())
+    s.add_junk(three_pending())
+    assert order(s) == "/a?;/b?;/c?;"
+    let first: Vec<Junk> = Vec.new()
+    first.push(junk("/b", 20000))
+    s.space_held.push(step(move first, []))
+    s.take_space()
+    assert order(s) == "/b;/a?;/c?;"
+    let second: Vec<Junk> = Vec.new()
+    second.push(junk("/c", 90000))
+    // "/b" again as unfit, as from a second project: what passed stays.
+    s.space_held.push(step(move second, ["/a", "/b"]))
+    s.take_space()
+    assert order(s) == "/c;/b;"
+    // Finding it again does not take the size or the button away.
+    s.add_junk(three_pending())
+    assert order(s) == "/c;/b;/a?;"
+}
+
+test "a measured folder keeps the name of the closest project" {
+    let s = state_with(five())
+    let found: Vec<Junk> = Vec.new()
+    found.push(Junk { path: "/w/all/app/node_modules", project: "/w/all", label: "app/node_modules", measuring: true })
+    found.push(Junk { path: "/w/all/app/node_modules", project: "/w/all/app", label: "node_modules", measuring: true })
+    s.add_junk(found)
+    let done: Vec<Junk> = Vec.new()
+    done.push(Junk { path: "/w/all/app/node_modules", project: "/w/all", label: "app/node_modules", kb: 20000 })
+    s.add_junk(done)
+    assert s.space.len() == 1 && s.space[0].label == "node_modules"
+    assert s.space[0].kb == 20000 && !s.space[0].measuring
+}
+
+/// Click down the right-hand column until a row's button answers. The click
+/// is handled, so a hit is one press.
+fn press_first(mut win: Win) -> Option<(str, f32)> needs { std.sys.Fs, std.sys.Clock, std.sys.Process, ui.desktop.Host } {
+    let y: f32 = 120.0
+    while y < 700.0 {
+        win.click(1280.0, y)
+        if win.app.last is .Some(Msg.PressBin(path)) {
+            return .Some((path.clone(), y))
+        }
+        y = y + 8.0
+    }
+    .None
+}
+
+test "rows hold still under a pending second press" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let s = state_with(five())
+        s.page = 6
+        s.space_looked = true
+        s.space_looking = true
+        s.add_junk(three_pending())
+        let small: Vec<Junk> = Vec.new()
+        small.push(junk("/a", 20000))
+        s.add_junk(small)
+        let win = open_win(move s)
+        let pressed = press_first(mut win)
+        let .Some(hit) = pressed else { assert false; return }
+        assert hit.0 == "/a" && win.app.s.space_confirm == "/a"
+        // A larger folder arrives, which would take that row's place.
+        let big: Vec<Junk> = Vec.new()
+        big.push(junk("/b", 90000))
+        win.app.s.apply_task(TaskDone.Space(Space { done: 8, total: 8, found: big, gone: Vec.new() }))
+        assert order(win.app.s) == "/a;/b?;/c?;" && win.app.s.space_looking
+        win.click(1280.0, hit.1)
+        assert win.app.s.tasks.len() == 1 && win.app.s.space_busy == "/a"
+        // Once it is answered, what was held is shown.
+        assert order(win.app.s) == "/b;/a;/c?;" && !win.app.s.space_looking
+    }
+}
+
+test "rows being measured offer no press" {
+    provide { std.sys.Host, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+        let s = state_with(five())
+        s.page = 6
+        s.space_looked = true
+        s.add_junk(three_pending())
+        let win = open_win(move s)
+        assert press_first(mut win) == .None
+        assert win.app.s.tasks.is_empty()
+    }
+}
+
+test "only what passes every check comes out of measuring" {
+    provide { std.sys.Host } {
+        let base = "/private/tmp/cockpit-measure-".clone()
+        std.text.push_i64(mut base, std.time.wall_ns())
+        let places: Vec<Place> = Vec.new()
+        let zeros = "0123456789abcdef".clone()
+        for _i in 0..20u64 {
+            let twice = zeros.clone()
+            twice.push(zeros)
+            zeros = twice
+        }
+        for name in ["big", "tracked", "small", "vanished"] {
+            let dir = under(base, name)
+            let modules = under(dir, "node_modules")
+            std.sys.Fs.make_dir_all(modules)?
+            std.sys.write_text(under(dir, "package.json"), "{}")?
+            std.sys.write_text(under(modules, "x.js"), if name == "small" { "x".clone() } else { zeros.clone() })?
+            places.push(Place { path: dir })
+        }
+        git_in(under(base, "tracked"), ["init", "-q"])
+        git_in(under(base, "tracked"), ["add", "-f", "node_modules/x.js"])
+        let found = candidates(places, 0, 4)
+        assert found.len() == 4
+        for j in found {
+            assert j.measuring && j.kb == 0
+        }
+        // Gone by the time it is measured, as when something else removed it.
+        std.sys.Fs.remove(under(under(base, "vanished"), "node_modules/x.js"))?
+        std.sys.Fs.remove(under(under(base, "vanished"), "node_modules"))?
+        let got = measure(found)
+        assert got.kept.len() == 1 && got.kept[0].path == under(under(base, "big"), "node_modules")
+        assert !got.kept[0].measuring && got.kept[0].kb >= 10240
+        assert got.gone.len() == 3
+        let tidy = std.sys.command("/bin/rm")
+        std.sys.arg(mut tidy, "-rf")
+        std.sys.arg(mut tidy, base)
+        let cmds: Vec<std.sys.Command> = Vec.new()
+        cmds.push(move tidy)
+        let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    }
+}
