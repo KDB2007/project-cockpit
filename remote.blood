@@ -103,8 +103,8 @@ pub fn parse_source(text: str) -> Source {
     Source {}
 }
 
-fn source_cmd(path: str) -> std.sys.Command {
-    git_cmd(path, ["for-each-ref", "--format=%(HEAD)%09%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads"])
+fn source_cmd(git: str, path: str) -> std.sys.Command {
+    git_cmd(git, path, ["for-each-ref", "--format=%(HEAD)%09%(upstream:remotename)%09%(upstream:remoteref)", "refs/heads"])
 }
 
 fn batch(cmds: Vec<std.sys.Command>) -> Option<Vec<std.sys.Output>> needs { std.sys.Process } {
@@ -151,16 +151,16 @@ fn problem_of(o: std.sys.Output) -> str {
     sync_problem(succeeded(o), o.timed_out, o.stderr)
 }
 
-fn source_of(path: str) -> Source needs { std.sys.Process } {
+fn source_of(git: str, path: str) -> Source needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
-    cmds.push(source_cmd(path))
+    cmds.push(source_cmd(git, path))
     let got = batch(cmds)
     let .Some(out) = got else { return Source {} }
     parse_source(out[0].stdout)
 }
 
-fn sync_one(path: str, pull: bool) -> Synced needs { std.sys.Process } {
-    let from = source_of(path)
+fn sync_one(git: str, path: str, pull: bool) -> Synced needs { std.sys.Process } {
+    let from = source_of(git, path)
     if from.remote.is_empty() {
         return Synced { path: path.clone(), pull: pull, problem: "This branch follows no online branch.".clone() }
     }
@@ -173,10 +173,10 @@ fn sync_one(path: str, pull: bool) -> Synced needs { std.sys.Process } {
 }
 
 /// Which of these tips this Mac already has.
-fn have_tips(tips: Vec<Tip>) -> Vec<bool> needs { std.sys.Process } {
+fn have_tips(git: str, tips: Vec<Tip>) -> Vec<bool> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
     for t in tips {
-        cmds.push(git_cmd(t.path, ["merge-base", "--is-ancestor", t.id.clone(), "HEAD"]))
+        cmds.push(git_cmd(git, t.path, ["merge-base", "--is-ancestor", t.id.clone(), "HEAD"]))
     }
     let got = batch(cmds)
     let out: Vec<bool> = Vec.new()
@@ -188,11 +188,11 @@ fn have_tips(tips: Vec<Tip>) -> Vec<bool> needs { std.sys.Process } {
 
 /// Ask the servers about the repositories from `from` up to `to`. Only the
 /// newest commit's id comes back: nothing is downloaded or changed.
-fn check_step(paths: Vec<str>, from: u64, to: u64) -> Checked needs { std.sys.Process } {
+fn check_step(git: str, paths: Vec<str>, from: u64, to: u64) -> Checked needs { std.sys.Process } {
     let failed: Vec<str> = Vec.new()
     let local: Vec<std.sys.Command> = Vec.new()
     for i in from..to {
-        local.push(source_cmd(paths[i]))
+        local.push(source_cmd(git, paths[i]))
     }
     let sources = batch(local)
     let asked: Vec<str> = Vec.new()
@@ -221,7 +221,7 @@ fn check_step(paths: Vec<str>, from: u64, to: u64) -> Checked needs { std.sys.Pr
             tips.push(Tip { path: asked[k].clone(), id: id })
         }
     }
-    let have = have_tips(tips)
+    let have = have_tips(git, tips)
     let news: Vec<Tip> = Vec.new()
     for k in 0..tips.len() {
         if !have[k] {
@@ -242,6 +242,7 @@ fn first_word(text: str) -> str {
 
 /// A background thread for slow work, until the window closes the channels.
 pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone>) needs { std.sys.Fs, std.sys.Process } {
+    let found = "".clone()
     loop {
         let got = try { Option.Some(asks.recv()?) } catch { _ => .None }
         let .Some(task) = got else { break }
@@ -254,19 +255,19 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
                 }
             }
             Task.History(path, repo, limit) => {
-                let sent = done.try_send(TaskDone.History(read_recent(path, repo, limit)))
+                let sent = done.try_send(TaskDone.History(read_recent(local_git(mut found), path, repo, limit)))
                 if sent is .Err(_) {
                     return
                 }
             }
             Task.Fetch(path) => {
-                let sent = done.try_send(TaskDone.Synced(sync_one(path, false)))
+                let sent = done.try_send(TaskDone.Synced(sync_one(local_git(mut found), path, false)))
                 if sent is .Err(_) {
                     return
                 }
             }
             Task.Pull(path) => {
-                let sent = done.try_send(TaskDone.Synced(sync_one(path, true)))
+                let sent = done.try_send(TaskDone.Synced(sync_one(local_git(mut found), path, true)))
                 if sent is .Err(_) {
                     return
                 }
@@ -276,7 +277,7 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
                 while from < paths.len() {
                     let to = if from + CHECK_WIDTH < paths.len() { from + CHECK_WIDTH } else { paths.len() }
                     // A closed channel means the app is quitting.
-                    let sent = done.try_send(TaskDone.Checked(check_step(paths, from, to)))
+                    let sent = done.try_send(TaskDone.Checked(check_step(local_git(mut found), paths, from, to)))
                     if sent is .Err(_) {
                         return
                     }
@@ -287,8 +288,8 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
                 let from: u64 = 0
                 loop {
                     let to = if from + 4 < places.len() { from + 4 } else { places.len() }
-                    let found = junk_in(places, from, to)
-                    let sent = done.try_send(TaskDone.Space(Space { done: to, total: places.len(), found: found }))
+                    let junk = junk_in(local_git(mut found), places, from, to)
+                    let sent = done.try_send(TaskDone.Space(Space { done: to, total: places.len(), found: junk }))
                     if sent is .Err(_) {
                         return
                     }
@@ -299,14 +300,14 @@ pub fn task_worker(asks: std.sync.Channel<Task>, done: std.sync.Channel<TaskDone
                 }
             }
             Task.Bin(junk) => {
-                let problem = bin_junk(junk)
+                let problem = bin_junk(local_git(mut found), junk)
                 let sent = done.try_send(TaskDone.Binned(junk.path.clone(), problem))
                 if sent is .Err(_) {
                     return
                 }
             }
             Task.Recheck(tips) => {
-                let have = have_tips(tips)
+                let have = have_tips(local_git(mut found), tips)
                 let arrived: Vec<str> = Vec.new()
                 for k in 0..tips.len() {
                     if have[k] {

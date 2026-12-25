@@ -92,7 +92,7 @@ test "read_authors reads the repository's own identity" {
         git_in(base, ["config", "user.name", "Own Name"])
         let paths: Vec<str> = Vec.new()
         paths.push(base.clone())
-        let got = read_authors(paths, "")
+        let got = read_authors("git", paths, "")
         assert got.len() == 2
         assert got[0] == "<own@example.com>"
         assert got[1] == "Own Name <"
@@ -161,7 +161,7 @@ test "read_git lists every changed file, including those in a new folder" {
 
         // Status names every file itself.
         std.sys.write_text(std.path.join(base, "lone.txt"), "x")?
-        let flat = read_git(paths)
+        let flat = read_git("git", paths)
         assert flat[0].dirty == 2
         assert flat[0].changed.len() == 2
         assert flat[0].changed[0] == "kept one.txt"
@@ -170,12 +170,87 @@ test "read_git lists every changed file, including those in a new folder" {
         // A new folder is one entry to status, so its files are listed.
         std.sys.Fs.make_dir_all(std.path.join(base, "fresh/deep"))?
         std.sys.write_text(std.path.join(base, "fresh/deep/y.txt"), "y")?
-        let nested = read_git(paths)
+        let nested = read_git("git", paths)
         assert nested[0].dirty == 3
         assert nested[0].changed.len() == 3
         assert nested[0].changed.contains("fresh/deep/y.txt")
         assert nested[0].changed.contains("lone.txt")
         assert nested[0].last_subject == "first"
+
+        let tidy = std.sys.command("/bin/rm")
+        std.sys.arg(mut tidy, "-rf")
+        std.sys.arg(mut tidy, base)
+        let cmds: Vec<std.sys.Command> = Vec.new()
+        cmds.push(move tidy)
+        let _done = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    }
+}
+
+/// Write a stand-in program that answers with `body`.
+fn stand_in(dir: str, name: str, body: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let path = std.path.join(dir, name)
+    let script = "#!/bin/sh\n".clone()
+    script.push(body)
+    script.push("\n")
+    std.sys.write_text(path, script)?
+    let cmd = std.sys.command("/bin/chmod")
+    std.sys.arg(mut cmd, "+x")
+    std.sys.arg(mut cmd, path)
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(move cmd)
+    let _done = std.sys.run_batch(cmds, 1)?
+    path
+}
+
+fn printing(dir: str, name: str, text: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let body = "echo '".clone()
+    body.push(text)
+    body.push("'")
+    stand_in(dir, name, body)?
+}
+
+test "find_git uses the real git only where Apple's shim would run Xcode's" {
+    provide { std.sys.Host } {
+        let base = "/private/tmp/cockpit-find-".clone()
+        std.text.push_i64(mut base, std.time.wall_ns())
+        std.sys.Fs.make_dir_all(base)?
+        let real = stand_in(base, "git", "exit 0")?
+        let shim = printing(base, "shim", "/usr/bin/git")?
+        let brew = printing(base, "brew", "/opt/homebrew/bin/git")?
+        let xcode = printing(base, "xcode", "/Applications/Xcode.app/Contents/Developer")?
+        let clt = printing(base, "clt", "/Library/Developer/CommandLineTools")?
+        let good = printing(base, "good", real)?
+        let gone = printing(base, "gone", std.path.join(base, "no-such-git"))?
+        let same = printing(base, "same", "/usr/bin/git")?
+        let words = printing(base, "words", "xcrun: error: unable to find git")?
+        let broken = stand_in(base, "broken", "echo /bin/sh\nexit 1")?
+        let ran = std.path.join(base, "ran")
+        let note = "touch '".clone()
+        note.push(ran)
+        note.push("'")
+        let watched = stand_in(base, "watched", note)?
+
+        assert find_git(shim, xcode, good) == real
+
+        // A git you installed yourself, or none at all.
+        assert find_git(brew, xcode, good) == "git"
+        assert find_git(broken, xcode, good) == "git"
+        // No developer tools: xcrun, which may ask to install them, is not run.
+        assert find_git(shim, broken, watched) == "git"
+        assert find_git(shim, clt, watched) == "git"
+        assert !std.sys.Fs.exists(ran)?
+        // xcrun fails, prints nothing useful, or names something unusable.
+        assert find_git(shim, xcode, broken) == "git"
+        assert find_git(shim, xcode, words) == "git"
+        assert find_git(shim, xcode, gone) == "git"
+        assert find_git(shim, xcode, same) == "git"
+        assert find_git(shim, xcode, std.path.join(base, "no-such-xcrun")) == "git"
+
+        // The answer is kept, and dropped once that git has gone.
+        let found = real.clone()
+        assert local_git(mut found) == real
+        std.sys.Fs.remove(real)?
+        assert local_git(mut found) == "git"
 
         let tidy = std.sys.command("/bin/rm")
         std.sys.arg(mut tidy, "-rf")

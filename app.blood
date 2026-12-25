@@ -447,7 +447,7 @@ fn State.finish_git(mut s: State) -> () needs { std.sys.Fs } {
 pub fn State.git_step(mut s: State) -> () needs { std.sys.Fs, std.sys.Process } {
     let job = s.git_job()
     let to = if job.targets.len() > GIT_BATCH { GIT_BATCH } else { job.targets.len() }
-    let batch = read_batch(job, job_authors(job), 0, to)
+    let batch = read_batch("git", job, job_authors("git", job), 0, to)
     s.apply(batch)
 }
 
@@ -555,7 +555,7 @@ fn State.apply_repo(mut s: State, a: RepoAnswer) {
 /// Read the panel's repository here and now, for code with no window loop.
 pub fn State.repo_step(mut s: State) -> () needs { std.sys.Process } {
     if s.repo_loading {
-        let answer = RepoAnswer { seq: s.repo_seq, detail: read_repo(s.repo_path) }
+        let answer = RepoAnswer { seq: s.repo_seq, detail: read_repo("git", s.repo_path) }
         s.repo_ask = false
         s.apply_repo(answer)
     }

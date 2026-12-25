@@ -40,13 +40,13 @@ test "real git history and a folder without git are both read" {
         std.text.push_i64(mut base, std.time.wall_ns())
         std.sys.Fs.make_dir_all(base)?
         std.sys.write_text(under(base, "a.txt"), "one\n")?
-        let plain = read_recent(base, false, 5)
+        let plain = read_recent("git", base, false, 5)
         assert plain.edited.len() == 1 && plain.edited[0].path == "a.txt"
         git_in(base, ["init", "-q"])
         git_in(base, ["add", "a.txt"])
         git_in(base, ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "first"])
         std.sys.write_text(under(base, "a.txt"), "two\n")?
-        let got = read_recent(base, true, 5)
+        let got = read_recent("git", base, true, 5)
         assert !got.failed && got.file_count == 1 && got.files[0].path == "a.txt"
         assert got.commits.len() == 1 && got.commits[0].subject == "first" && got.commits[0].file_count == 1 && !got.more
         // Only the folder made above.

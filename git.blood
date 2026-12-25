@@ -74,10 +74,63 @@ pub fn git_summary(g: GitInfo) -> str {
     std.text.join(parts, " · ")
 }
 
+/// The git to use for local reads, given the programs that find it.
+///
+/// `/usr/bin/git` is Apple's shim: it looks the real git up again on every call.
+/// The real path is used only where the shim is what a bare "git" would run and
+/// the developer tools are Xcode's. Anything else answers "git", which behaves
+/// as before. `xcrun` is only run once `select` has named a developer folder,
+/// so a Mac without the tools is asked to install them no more than before.
+pub fn find_git(which: str, select: str, xcrun: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    // A git you installed yourself comes first on PATH: keep using it.
+    if answer_of(which, ["git"]) != "/usr/bin/git" {
+        return "git".clone()
+    }
+    let tools = answer_of(select, ["-p"])
+    if tools.is_empty() || tools.ends_with("/CommandLineTools") {
+        return "git".clone()
+    }
+    let real = answer_of(xcrun, ["-f", "git"])
+    if !real.starts_with("/") || real == "/usr/bin/git" || !on_disk(real) {
+        return "git".clone()
+    }
+    real
+}
+
+fn on_disk(path: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(path)? } catch { _ => false }
+}
+
+/// What a program prints, or "" when it cannot be run or fails.
+fn answer_of(program: str, args: [str]) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    std.sys.timeout(mut cmd, 5000000000u64)
+    let cmds: Vec<std.sys.Command> = Vec.new()
+    cmds.push(move cmd)
+    let got = try { Option.Some(std.sys.run_batch(cmds, 1)?) } catch { _ => .None }
+    let .Some(out) = got else { return "".clone() }
+    if succeeded(out[0]) { out[0].stdout.trim().clone() } else { "".clone() }
+}
+
+/// The git for the next local reads. A background thread keeps `found` so it
+/// looks only once. If that git has since gone, "git" is used.
+pub fn local_git(mut found: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if found.is_empty() {
+        found = find_git("/usr/bin/which", "/usr/bin/xcode-select", "/usr/bin/xcrun")
+    }
+    if found != "git" && !on_disk(found) {
+        return "git".clone()
+    }
+    found.clone()
+}
+
 /// A git command that changes nothing: no index refresh, and no program named
 /// by the repository's own config for watching files or hooks.
-fn git_cmd(path: str, args: [str]) -> std.sys.Command {
-    let cmd = std.sys.command("git")
+fn git_cmd(git: str, path: str, args: [str]) -> std.sys.Command {
+    let cmd = std.sys.command(git)
     for a in ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotepath=false", "-C"] {
         std.sys.arg(mut cmd, a)
     }
@@ -108,10 +161,10 @@ pub fn config_value(text: str, key: str) -> str {
 }
 
 /// Your author patterns, from git's settings for each repository.
-pub fn read_authors(paths: Vec<str>, extra: str) -> Vec<str> needs { std.sys.Process } {
+pub fn read_authors(git: str, paths: Vec<str>, extra: str) -> Vec<str> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
     for p in paths {
-        cmds.push(git_cmd(p, ["config", "--get-regexp", "^user\\.(email|name)$"]))
+        cmds.push(git_cmd(git, p, ["config", "--get-regexp", "^user\\.(email|name)$"]))
     }
     let emails: Vec<str> = Vec.new()
     let names: Vec<str> = Vec.new()
@@ -126,7 +179,7 @@ pub fn read_authors(paths: Vec<str>, extra: str) -> Vec<str> needs { std.sys.Pro
 }
 
 /// Your commits of the last year on any branch, one list for each repository.
-pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Vec<Commit>> needs { std.sys.Process } {
+pub fn read_commits(git: str, paths: Vec<str>, authors: Vec<str>) -> Vec<Vec<Commit>> needs { std.sys.Process } {
     let out: Vec<Vec<Commit>> = Vec.new()
     // With no author to match, git would count everybody's commits.
     if authors.is_empty() {
@@ -137,7 +190,7 @@ pub fn read_commits(paths: Vec<str>, authors: Vec<str>) -> Vec<Vec<Commit>> need
     }
     let cmds: Vec<std.sys.Command> = Vec.new()
     for p in paths {
-        let cmd = git_cmd(p, ["log", "--branches", "--since=1.year", "--format=%H%x09%ct", "-i", "-F"])
+        let cmd = git_cmd(git, p, ["log", "--branches", "--since=1.year", "--format=%H%x09%ct", "-i", "-F"])
         for a in authors {
             let flag = "--author=".clone()
             flag.push(a)
@@ -220,11 +273,11 @@ fn add_changed(mut info: GitInfo, name: str) {
 }
 
 /// Ask git about several repositories at once.
-pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
+pub fn read_git(git: str, paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
     let cmds: Vec<std.sys.Command> = Vec.new()
     for p in paths {
-        cmds.push(git_cmd(p, ["status", "--porcelain=v2", "--branch"]))
-        cmds.push(git_cmd(p, ["log", "-1", "--format=%cs%x09%s"]))
+        cmds.push(git_cmd(git, p, ["status", "--porcelain=v2", "--branch"]))
+        cmds.push(git_cmd(git, p, ["log", "-1", "--format=%cs%x09%s"]))
     }
     let got = try { Option.Some(std.sys.run_batch(cmds, 8)?) } catch { _ => .None }
     let out: Vec<GitInfo> = Vec.new()
@@ -250,7 +303,7 @@ pub fn read_git(paths: Vec<str>) -> Vec<GitInfo> needs { std.sys.Process } {
                 let fresh = status_new(results[2 * i].stdout)
                 if has_new_folder(fresh) {
                     listing.push(i)
-                    lists.push(git_cmd(paths[i], ["ls-files", "--others", "--exclude-standard"]))
+                    lists.push(git_cmd(git, paths[i], ["ls-files", "--others", "--exclude-standard"]))
                 } else {
                     for name in fresh {
                         add_changed(mut info, name)

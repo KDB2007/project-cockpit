@@ -35,27 +35,27 @@ pub struct GitBatch {
 }
 
 /// Your author patterns across the job's repositories.
-pub fn job_authors(job: GitJob) -> Vec<str> needs { std.sys.Process } {
+pub fn job_authors(git: str, job: GitJob) -> Vec<str> needs { std.sys.Process } {
     let repos: Vec<str> = Vec.new()
     for t in job.targets {
         if t.repo {
             repos.push(t.path.clone())
         }
     }
-    read_authors(repos, job.emails)
+    read_authors(git, repos, job.emails)
 }
 
 /// Read the targets from `from` up to `to`: git, then when each was last
 /// worked on. Nothing is changed.
-pub fn read_batch(job: GitJob, authors: Vec<str>, from: u64, to: u64) -> GitBatch needs { std.sys.Fs, std.sys.Process } {
+pub fn read_batch(git: str, job: GitJob, authors: Vec<str>, from: u64, to: u64) -> GitBatch needs { std.sys.Fs, std.sys.Process } {
     let repos: Vec<str> = Vec.new()
     for i in from..to {
         if job.targets[i].repo {
             repos.push(job.targets[i].path.clone())
         }
     }
-    let mine = read_commits(repos, authors)
-    let infos = read_git(repos)
+    let mine = read_commits(git, repos, authors)
+    let infos = read_git(git, repos)
     let reads: Vec<ProjectRead> = Vec.new()
     let k: u64 = 0
     for i in from..to {
@@ -79,10 +79,11 @@ pub fn read_batch(job: GitJob, authors: Vec<str>, from: u64, to: u64) -> GitBatc
 /// The background thread: take a job, send back batches, until the window
 /// closes the channels.
 pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>) needs { std.sys.Fs, std.sys.Process } {
+    let found = "".clone()
     loop {
         let got = try { Option.Some(jobs.recv()?) } catch { _ => .None }
         let .Some(job) = got else { break }
-        let authors = job_authors(job)
+        let authors = job_authors(local_git(mut found), job)
         // With nothing to read, as on a first run, still look for an update.
         if job.targets.is_empty() && job.check_update {
             let only = GitBatch { gen: job.gen, authors: authors.clone(), reads: Vec.new(), latest: latest_release(), checked: true }
@@ -94,7 +95,7 @@ pub fn git_worker(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatc
         let from: u64 = 0
         while from < job.targets.len() {
             let to = if from + GIT_BATCH < job.targets.len() { from + GIT_BATCH } else { job.targets.len() }
-            let batch = read_batch(job, authors, from, to)
+            let batch = read_batch(local_git(mut found), job, authors, from, to)
             // Asked once, with the last answers, so git is not held up by it.
             if job.check_update && to == job.targets.len() {
                 batch.latest = latest_release()
@@ -121,7 +122,10 @@ pub struct RepoAnswer {
 }
 
 /// The panel's own thread, so a click never waits behind the full git read.
-pub fn repo_worker(asks: std.sync.Channel<RepoAsk>, done: std.sync.Channel<RepoAnswer>) needs { std.sys.Process } {
+pub fn repo_worker(asks: std.sync.Channel<RepoAsk>, done: std.sync.Channel<RepoAnswer>) needs { std.sys.Fs, std.sys.Process } {
+    let found = "".clone()
+    // Looked up before the first click, so that click does not wait for it.
+    let _early = local_git(mut found)
     loop {
         let got = try { Option.Some(asks.recv()?) } catch { _ => .None }
         let .Some(ask) = got else { break }
@@ -132,7 +136,7 @@ pub fn repo_worker(asks: std.sync.Channel<RepoAsk>, done: std.sync.Channel<RepoA
             let .Ok(later) = next else { break }
             newest = move later
         }
-        let sent = done.try_send(RepoAnswer { seq: newest.seq, detail: read_repo(newest.path) })
+        let sent = done.try_send(RepoAnswer { seq: newest.seq, detail: read_repo(local_git(mut found), newest.path) })
         if sent is .Err(_) {
             return
         }
