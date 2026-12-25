@@ -199,7 +199,7 @@ not recognise what kind of project it is. Press **Rescan** after adding new
 ones.
 
 **The numbers look old.** When the app opens, it shows what it found last time,
-then looks through your folder and asks Git again in the background. It also refreshes when you come back to the app. To check what is new online, press **Check online**.
+then looks through your folder and asks Git again in the background. It also refreshes when you come back to the app, if two minutes have passed since it last looked. To check what is new online, press **Check online**.
 
 **How do I update?** When a newer version is out, a **Download** button appears
 at the bottom left. Download it and drag it onto **Applications**, replacing the
