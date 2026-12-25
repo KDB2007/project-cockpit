@@ -77,6 +77,8 @@ fn window(jobs: std.sync.Channel<GitJob>, done: std.sync.Channel<GitBatch>, asks
             |mut s, move msg, mut cmds| { handle(mut s, move msg, mut cmds) },
         )
         if !more {
+            // Quitting: typed text gets its full save.
+            state.flush()
             break
         }
         if state.want_git {
